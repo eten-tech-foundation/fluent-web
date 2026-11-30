@@ -23,23 +23,45 @@ check here never replaces one in the API.
 - Role checks look only at the grants for the role the user has selected (`userdetail.activeRoleName`),
   through `getActiveRoleGrants` in `src/lib/grant-utils.ts`. A user who is a Project Translator on
   one project and a Project Manager on another sees manager controls only while Project Manager is
-  selected.
+  selected. A global SuperAdmin is the exception on the Project and Milestone Detail pages (next
+  rules): their global grant has no organization, so no role of theirs is ever selected for it.
 - The Projects list (`/projects`, `ProjectsWrapper` in `src/features/projects/components/index.tsx`)
   opens for managers, Project Translators and Project Observers; anyone else is sent to `/`.
   Managers get `GET /projects`, narrowed to the projects a Project Manager manages; translators and
   observers get `GET /users/:id/projects` (`useProjectsByRole`). The menu item follows the same
   rule. Tests: `src/components/header/MainMenu.test.tsx` › "shows Projects item for a Project
   Translator" and "shows Projects item for a Project Observer". No test covers the redirect.
-- On the Project and Milestone Detail pages, Add Milestone, Manage Users, the Project Detail
-  overflow menu, Assign and the chapter checkboxes show only for a manager of that project
-  (`isProjectManager`). The Milestone Detail overflow menu shows to anyone who can open the page:
-  Edit Book Metadata and Manage Books only for a manager of that project, Export Milestone for
-  everyone (#542). Tests: `src/features/projects/components/ChapterAssignmentsTable.test.tsx` ›
-  "hides row selection checkboxes and select column when isManager is false, and keeps
-  drafter/checker text"; `src/features/projects/components/MilestoneDetailWrapper.test.tsx` ›
-  "shows a Project Translator the menu with only Export Milestone" and "shows only Export
-  Milestone to a Project Manager of another project". No test covers the other page-level
-  controls.
+- On the Project and Milestone Detail pages, Add Milestone, Manage Users, Assign and the chapter
+  checkboxes show only for a manager of that project or a global SuperAdmin, who gets them on every
+  organization's projects whatever role is selected, as an Org Manager of that organization does
+  (`canManageProject`, #566). Manage Workflow, in the project's overflow menu, stays with Project
+  Managers (`isProjectManagerOnly`), so neither an Org Manager nor a SuperAdmin sees it. The
+  Milestone Detail overflow menu shows to anyone who can open the page: Edit Book Metadata and
+  Manage Books follow the `canManageProject` rule above, and Export Milestone is there for everyone
+  (#542). Tests: `src/lib/grant-utils.test.ts` › "gives a global Super Admin the controls on any
+  project with no role selected (#566)";
+  `src/features/projects/components/ProjectDetailWrapper.test.tsx` › "gives a Super Admin the Org
+  Manager controls on the project";
+  `src/features/projects/components/MilestoneDetailWrapper.superAdmin.test.tsx` › "gives a Super
+  Admin the Org Manager controls: Assign and the chapter checkboxes";
+  `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "shows a Project Translator
+  the menu with only Export Milestone" and "shows only Export Milestone to a Project Manager of
+  another project"; `src/features/projects/components/ChapterAssignmentsTable.test.tsx` › "hides
+  row selection checkboxes and select column when isManager is false, and keeps drafter/checker
+  text".
+- A SuperAdmin reaches an organization's members and projects only from its page
+  (`/organizations/$orgId`), on the Members and Projects tabs; the main menu has no Projects item
+  for them. The Projects tab keeps the organization's projects out of `GET /projects`, which
+  returns every organization's projects to a global SuperAdmin (`useOrganizationProjects`). The tab
+  is in the URL (`?tab=projects`), and Back from a project takes a SuperAdmin there. The project
+  team (`AssignProjectUsers`) lists and invites the users of the project's organization, not the
+  active one, which a SuperAdmin doesn't have. Tests:
+  `src/features/organizations/components/OrganizationDetailWrapper.test.tsx` › "lists the
+  organization projects on the Projects tab with the /projects columns, and no Create Project, sort
+  or filter"; `src/features/projects/components/ProjectDetailWrapper.test.tsx` › "takes a Super
+  Admin back to the Projects tab of the project organization";
+  `src/features/projects/components/AssignProjectUser.test.tsx` › "offers only users of the project
+  organization" and "invites into the project organization and names it in the invitation".
 - Opening a chapter from Milestone Detail goes to the editable `/translation` route when the user
   is its drafter in Draft, its peer checker in Peer Check, or the chapter is past peer check;
   otherwise it goes to `/view` (`MilestoneDetailPage.tsx`). Past peer check, any project member
@@ -158,12 +180,13 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   resumes saving after correction".
 - A heading's words never fold into scripture, so a heading comes out whole: Remove heading in
   Chapter View's bar takes its words and line in one undo step, and once its words are deleted,
-  Backspace or Delete takes the empty line, right under the chapter number too. Backspace at a
-  heading's start and Delete at its end stay blocked, and Paragraph stays off in a heading. Tests:
+  Backspace or Delete takes the empty line, right under the chapter number too, leaving the caret
+  at the start of the verse text below. Backspace at a heading's start and Delete at its end stay
+  blocked, and Paragraph stays off in a heading. Tests:
   `src/features/rte/components/StructuralHistory.test.tsx` › "removes a heading from the bar in
   one undo step and saves every state"; `src/features/rte/lib/format-heading.test.tsx` ›
   "removes the heading %s is in, words and line, and leaves scripture alone";
-  `src/features/rte/hooks/useEmptyHeadingBackspace.test.tsx`.
+  `src/features/rte/hooks/useEmptyHeadingKeys.test.tsx`.
 - The editor is uncontrolled. Don't feed new verses into it on every render. `ChapterEditor` and
   `PericopeEditor` reload it through `loadIntoEditor` only when the chapter or pericope changes,
   when an AI suggestion fills a verse the editor holds empty, after a structural rewrite, or when
@@ -171,6 +194,20 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   waits until focus leaves the box, because a reload resets the caret and the undo history.
   Tests: `src/features/rte/components/ChapterEditor.test.tsx` › "does not report the editor mount
   echo as a change" and "does not write an AI suggestion away on the next edit".
+- In Pericope View the active verse follows the caret inside the active pericope, so the resource
+  panel shows the verse being drafted, as it does in Chapter View. `PericopeEditor` reads the
+  verse off the DOM selection: Editorial's scripture reference plugin reports caret moves only
+  when it also gets `scrRef`, and then it moves the caret to that verse whenever a document loads,
+  once per pericope box and again on every AI fill. With a selection it is the verse the selection
+  starts in, as in Chapter View, where Editorial reads the anchor, so a drag or Shift+arrow into
+  later verses leaves the active verse where it began. A caret move doesn't scroll the page. A
+  click makes another pericope the active one (#479), and so does focus brought in with Tab, which
+  has no drag under it. Tests: `src/features/rte/components/PericopeEditor.caret.test.tsx` ›
+  "reports each verse the caret moves into", "reports the verse a selection starts in, as Chapter
+  View does" and "reports the verse the caret lands in when Tab brings focus in";
+  `src/features/bible/components/PericopeRteGroup.test.tsx` › "makes that verse the active one
+  without scrolling the page", "leaves a pericope that is not the active one to the click (#479)"
+  and "makes the pericope active, as a click does".
 - Some code works around bugs in Editorial 0.8.15. Keep it, and check it in a real browser when
   you upgrade `@eten-tech-foundation/platform-editor`: undo and redo shortcuts
   (`src/features/rte/lib/history-shortcuts.ts`), copy and paste
