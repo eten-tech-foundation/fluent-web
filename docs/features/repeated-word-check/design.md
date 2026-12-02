@@ -18,7 +18,10 @@ that settled last (placeholder data in `useRepeatedWordsCheck`). Only a success 
 failed check, or once the check stopped running because every verse was emptied, there is nothing
 to keep, so findings the panel already dropped never come back. Each visit to a chapter has its
 own results (a `visit` in the query key), so coming back within the cache's lifetime never shows
-the earlier visit's findings as current.
+the earlier visit's findings as current. A `generation` in the key moves on whenever the check
+stops running, so once every verse is emptied the panel and the underlines show nothing at once,
+not only after the next auto-save, and a check that was still running then settles under a key
+nothing reads.
 
 An underline stays on its words while the translator types elsewhere in the verse. When the words
 themselves are edited so they no longer repeat, the underline stays on them, and only them, until
