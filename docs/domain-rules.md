@@ -232,7 +232,8 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   (`usjVerseTexts`) and checked against the DOM, so it is one undo step and saves like any edit.
   It puts the caret where the word starts before the delta, and deletes nothing if the editor
   doesn't put it there; after the delta it checks the caret again, since at the start of a line
-  the delta moves it to the top of the document. So nothing stays selected and the next key
+  the delta can leave it at the top of the document (it does in jsdom; Chromium and Firefox kept
+  it on the line). So nothing stays selected and the next key
   lands where the word was, never in the next word or before the chapter number. It scrolls
   nothing, and in Pericope View it doesn't make the box active. It never merges paragraphs or
   touches a verse number or a note, and it deletes nothing unless both words are still whole

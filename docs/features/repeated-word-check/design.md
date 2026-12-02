@@ -133,9 +133,9 @@ places the caret, so the fixes are on the right button.
   in the next word once the text before it got shorter, and the next key would land there or
   replace part of it. `setSelection` does nothing with a point the editor can't map, so the
   caret is read back first, and when it isn't there nothing is deleted. After the delta it is
-  checked again: at the start of a line the delta leaves the editor's selection at the top of
-  the document (it was on the text node the delta rewrote), so it goes back to where the word
-  was, read off the document as it is now. Neither move scrolls anything: where the page and the
+  checked again: at the start of a line the delta can leave the editor's selection at the top
+  of the document (it does in jsdom; Chromium and Firefox kept it on the line), so it goes back
+  to where the word was, read off the document as it is now. Neither move scrolls anything: where the page and the
   boxes around the editor were scrolled is put back. After Remove nothing is selected and the
   caret sits where the word was; if it can't be put there, the removal is taken back.
 - After the delta, or an error in it, the document is compared with the plan: this verse's text

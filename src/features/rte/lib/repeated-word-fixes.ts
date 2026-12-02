@@ -342,9 +342,9 @@ function takeBack(editor: EditorRef, before: Usj): boolean {
  * The caret goes where the word starts first: the editor keeps its selection through a delta, and
  * one left inside or across the word (where the right-click or a double-click put it) would land
  * on the next word. If the editor can't put it there, nothing is deleted. After the delta the
- * caret is checked again, because at the start of a line the delta takes it to the top of the
- * document. Neither move scrolls anything: where the page and the boxes around the editor were
- * scrolled is put back.
+ * caret is checked again, because at the start of a line the delta can leave it at the top of the
+ * document (it does in jsdom; Chromium and Firefox kept it on the line). Neither move scrolls
+ * anything: where the page and the boxes around the editor were scrolled is put back.
  *
  * True when the document then reads as planned (this verse without the stretch, its paragraphs
  * where they were, every other verse, paragraph, verse number and note unchanged) and the caret is
