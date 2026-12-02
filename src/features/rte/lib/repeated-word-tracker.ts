@@ -224,10 +224,15 @@ const allInserted = (inserted: readonly TextSpan[], from: number, to: number): b
  * A pair's words carried from one version of a verse to another, each still one whole word, or
  * null when either can't be followed exactly. A word may grow only by what was typed into it: one
  * joined to a neighbouring word ("In the" to "Inthe") would take in text that was there before,
- * so it ends the flag.
+ * so it ends the flag. `changes` are the edits between the two versions, when they are known
+ * exactly rather than worked out with a diff.
  */
-export function carryPair(before: string, after: string, pair: PairSpans): PairSpans | null {
-  const changes = textChanges(before, after);
+export function carryPair(
+  before: string,
+  after: string,
+  pair: PairSpans,
+  changes: readonly TextChange[] = textChanges(before, after)
+): PairSpans | null {
   const inserted = insertedSpans(changes);
   const words = greekRoomWords(after);
   const carry = (span: TextSpan) => {
@@ -259,6 +264,14 @@ export interface PlacedHighlight {
   second: TextSpan;
 }
 
+/** An edit the editor is about to commit, known exactly. */
+interface ExpectedChange {
+  verseNumber: number;
+  before: string;
+  after: string;
+  change: TextChange;
+}
+
 interface Tracked {
   highlight: RepeatedWordHighlight;
   /** Both words in the verse's current text; null once they can't be followed. */
@@ -268,7 +281,7 @@ interface Tracked {
 const sameSpan = (a: TextSpan, b: TextSpan) => a.start === b.start && a.end === b.end;
 
 /** The same finding from the same check, whatever the cascade says about it now. */
-const sameCheck = (a: RepeatedWordHighlight, b: RepeatedWordHighlight) =>
+export const sameCheck = (a: RepeatedWordHighlight, b: RepeatedWordHighlight) =>
   a.verseNumber === b.verseNumber &&
   a.checkedText === b.checkedText &&
   sameSpan(a.first, b.first) &&
@@ -289,6 +302,7 @@ const sameCheck = (a: RepeatedWordHighlight, b: RepeatedWordHighlight) =>
 export class RepeatedWordTracker {
   private readonly texts = new Map<number, string>();
   private tracked = new Map<string, Tracked>();
+  private expected: ExpectedChange | null = null;
 
   constructor(verses: readonly DocumentVerse[] = []) {
     this.setDocument(verses);
@@ -317,18 +331,48 @@ export class RepeatedWordTracker {
       const before = this.texts.get(verseNumber);
       if (before === text) continue;
       this.texts.set(verseNumber, text);
+      const { expected } = this;
+      const changes =
+        before === undefined
+          ? []
+          : expected?.verseNumber === verseNumber &&
+              expected.before === before &&
+              expected.after === text
+            ? [expected.change]
+            : textChanges(before, text);
       for (const [key, entry] of this.tracked) {
         if (entry.highlight.verseNumber !== verseNumber) continue;
         this.tracked.set(
           key,
           before === undefined || text === entry.highlight.checkedText
             ? this.anchor(entry.highlight)
-            : { ...entry, pair: entry.pair && carryPair(before, text, entry.pair) }
+            : { ...entry, pair: entry.pair && carryPair(before, text, entry.pair, changes) }
         );
       }
     }
     for (const verseNumber of [...this.texts.keys()]) {
       if (!present.has(verseNumber)) this.texts.delete(verseNumber);
+    }
+  }
+
+  /**
+   * Runs `commit`, which changes a verse from `before` to `after` by exactly `change` ("Remove
+   * repeated word" deletes known characters, #652). The flags follow that change rather than a
+   * diff, which can't tell which of two identical words went, so the removed word's flag drops
+   * and no other flag moves onto the words left behind ("the the the").
+   */
+  withExpectedChange(
+    verseNumber: number,
+    before: string,
+    after: string,
+    change: TextChange,
+    commit: () => void
+  ): void {
+    this.expected = { verseNumber, before, after, change };
+    try {
+      commit();
+    } finally {
+      this.expected = null;
     }
   }
 

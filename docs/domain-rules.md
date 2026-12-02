@@ -225,6 +225,31 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   a check that lands after edits on both sides of the pair on the words alone";
   `src/features/rte/lib/verse-text-dom.test.tsx` › "keeps the single spaces between character
   markers that the saved text keeps".
+- A right-click on an underlined word opens the repeated-word menu (#652) only when nothing is
+  selected or the selection is on that pair; anywhere else the event is left alone, so the
+  browser's own menu, with Copy and Paste, still shows, as it does if the menu fails to open.
+  Remove repeated word deletes through `applyUpdate` with a local delta at offsets read off USJ
+  (`usjVerseTexts`) and checked against the DOM, so it is one undo step and saves like any edit.
+  It puts the caret where the word starts before the delta, and deletes nothing if the editor
+  doesn't put it there; after the delta it checks the caret again, since at the start of a line
+  the delta moves it to the top of the document. So nothing stays selected and the next key
+  lands where the word was, never in the next word or before the chapter number. It scrolls
+  nothing, and in Pericope View it doesn't make the box active. It never merges paragraphs or
+  touches a verse number or a note, and it deletes nothing unless both words are still whole
+  and the same. After the delta it compares the document with the plan (this verse's text and
+  paragraph markers, the other verses, how many paragraphs and markers there are); a change
+  that differs is taken back with one undo, which stays on the redo stack. The menu closes when
+  the translator scrolls the text under it, not for a scroll already running at the
+  right-click. Tests: `src/features/rte/components/RepeatedWordContextMenu.test.tsx` › "leaves
+  the browser menu alone off the flagged words and for a selection past the pair", "Remove
+  repeated word deletes the second word and its space in one undo step", "leaves the caret
+  where the word was, so the next letter goes there" and "stays open through a scroll already
+  running when it opened, and closes on a new one";
+  `src/features/rte/lib/repeated-word-fixes.test.tsx` › "deletes nothing when letters were
+  typed against the second word since the check", "leaves the caret at the start of the line
+  when the word it removes started the line", "deletes nothing when the editor cannot put the
+  caret where the word starts" and "takes back a delta that merges two lines, though the words
+  read as planned".
 - Some code works around bugs in Editorial 0.8.15. Keep it, and check it in a real browser when
   you upgrade `@eten-tech-foundation/platform-editor`: undo and redo shortcuts
   (`src/features/rte/lib/history-shortcuts.ts`), copy and paste

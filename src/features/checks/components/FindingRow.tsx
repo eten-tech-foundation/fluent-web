@@ -4,14 +4,6 @@ import { ChevronDown } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -25,6 +17,8 @@ import {
   type ResolvedFinding,
 } from '../checks.types';
 import { buildVerseWindow } from '../highlight/verse-window';
+
+import { IgnoreEverywhereDialog } from './IgnoreEverywhereDialog';
 
 /**
  * Human-readable ignore-type label for an inactive finding (§6.4, revised #278).
@@ -166,30 +160,11 @@ export const FindingRow: React.FC<FindingRowProps> = ({
           )}
         </div>
 
-        <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Ignore everywhere?</DialogTitle>
-              <DialogDescription>
-                Fluent will not flag this word pair again across all your projects. Are you sure?
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type='button' variant='outline' onClick={() => setConfirmOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type='button'
-                onClick={() => {
-                  setConfirmOpen(false);
-                  onIgnoreEverywhere(finding.repeated_word);
-                }}
-              >
-                Ignore Everywhere
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <IgnoreEverywhereDialog
+          open={confirmOpen}
+          onConfirm={() => onIgnoreEverywhere(finding.repeated_word)}
+          onOpenChange={setConfirmOpen}
+        />
       </div>
     );
   }

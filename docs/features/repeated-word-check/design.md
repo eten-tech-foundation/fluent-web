@@ -1,6 +1,7 @@
 # Repeated words in the rich text editor
 
-Status: built for [#651](https://github.com/eten-tech-foundation/fluent-web/issues/651).
+Status: built for [#651](https://github.com/eten-tech-foundation/fluent-web/issues/651), and the
+right-click menu for [#652](https://github.com/eten-tech-foundation/fluent-web/issues/652).
 [`highlight-in-verse-suggestion.md`](highlight-in-verse-suggestion.md) weighed this against the
 plain textarea; the rich text editor in Pericope View and Chapter View settled it. Verse View
 still uses a textarea and shows no underlines.
@@ -80,3 +81,71 @@ underlined whole; a word that can't be followed exactly drops the flag until the
   right-click menu in #652. A word box that holds the point wins; the strip under a word, where its
   underline is drawn, counts only when the point is on no text, so a word on the next line is
   never taken for the one above it.
+
+## Right-click menu
+
+Built for [#652](https://github.com/eten-tech-foundation/fluent-web/issues/652). Left click
+places the caret, so the fixes are on the right button.
+
+- A right-click on an underlined word opens the app's dropdown menu at the pointer
+  (`RepeatedWordMenu`, `src/features/checks/components/`), when nothing is selected or the
+  selection is on that pair (whitespace at its edges doesn't count, so the second word selected
+  by a double-click qualifies). Anywhere else, or with a selection reaching past the pair, the
+  event is left alone and the browser shows its own menu, Copy and Paste included; so does any
+  error while the menu opens. `RepeatedWordContextMenu` (`src/features/rte/components/`) decides,
+  with `repeatedWordAt` and `selectionWithinPair`, and mounts a new menu for every opening, so
+  a right-click on another flag while one is open shows it there.
+- The menu offers Remove repeated word, Ignore Here and Ignore Everywhere, the last one only when
+  the Checks panel offers it. It closes on a choice, on Escape, on a click outside it, when the
+  translator scrolls the text under it (a wheel or touch gesture begun after the right-click; a
+  scroll already running then, such as the app bringing up a box the click made active, a smooth
+  wheel scroll or trackpad momentum, leaves it open), and when the flags change (a check
+  landing while it is open), so it never acts on a flag that has moved; every fix first checks
+  that the flag is still one of the active flags from the same check. Only the primary button chooses an item, so letting go of
+  the right button over the menu (macOS and Linux open it as the button goes down) chooses
+  nothing.
+- Ignore Here and Ignore Everywhere call the panel's own actions (`useSuppressions`), and
+  Ignore Everywhere asks first with the panel's dialog (`IgnoreEverywhereDialog`). The cascade
+  changes at once, so the underlines do too.
+- What the menu runs focuses the editor the way code does: giving focus back as it closes, and
+  Remove, during which the editor focuses itself to show the caret it moved (Firefox does it
+  every time). In Pericope View that focus doesn't make the box the active one and the page
+  doesn't scroll, so Remove in a box below the active one leaves both boxes as they were.
+  Opening the menu isn't leaving the box either, so a rebuild waiting for the translator to
+  leave it keeps waiting (and the undo history stays).
+- Remove repeated word deletes the second word and the space before it; when the word starts a
+  paragraph, the word and the space after it, so no paragraph is merged. It is offered only when
+  both words are still whole words reading the same (lowercased, as Greek Room compares them)
+  with only whitespace between them, and when the stretch is one run of the document's
+  characters in one paragraph: a word alone on its line (deleting it would leave an empty
+  line), a note between the words, or letters typed against a word disable it.
+  `removeRepeatedWord` (`src/features/rte/lib/repeated-word-fixes.ts`) deletes through
+  `applyUpdate` with a local delta, the way the editor's paragraph edits do
+  (`structural-edits.ts`): one undo step, reported through `onUsjChange` and saved like any
+  edit. The offsets come from USJ (`usjVerseTexts`, which reads each verse exactly as
+  `usjToPericopeVerses` does and keeps each character's delta offset and USJ point) and must
+  match the same point counted on the DOM the way `applyUpdate` walks the document; when they
+  disagree (text the export leaves out, such as an NBSP starting a character marker, sitting
+  before the word) the item is disabled rather than risking other text.
+- Before the delta the caret goes where the deleted stretch starts (`setSelection` with that
+  USJ point). The editor keeps its selection through a delta by offset, so a caret the
+  right-click left inside the word, or the word a double-click selected, would otherwise end up
+  in the next word once the text before it got shorter, and the next key would land there or
+  replace part of it. `setSelection` does nothing with a point the editor can't map, so the
+  caret is read back first, and when it isn't there nothing is deleted. After the delta it is
+  checked again: at the start of a line the delta leaves the editor's selection at the top of
+  the document (it was on the text node the delta rewrote), so it goes back to where the word
+  was, read off the document as it is now. Neither move scrolls anything: where the page and the
+  boxes around the editor were scrolled is put back. After Remove nothing is selected and the
+  caret sits where the word was; if it can't be put there, the removal is taken back.
+- After the delta, or an error in it, the document is compared with the plan: this verse's text
+  and paragraph markers, every other verse's saved row, and how many paragraphs, verse numbers,
+  notes and other markers it holds. When they differ and the text changed, one undo takes the
+  change back; either way the translator is told with a toast that the word couldn't be
+  removed. Should that undo take back something else instead (the editor never recorded the
+  change), redo puts it back, and the document is checked against the one before the delta
+  each time. Undo and redo commit later, so the document is read after a flush. That undo
+  leaves the change on the editor's redo stack, since Editorial 0.8.15 has no way to clear it,
+  so Ctrl+Y would bring it back. The tracker follows the deletion exactly, so the pair's
+  underline goes at once, and in "the the the" no underline is left on the words that remain
+  until the next check flags them.

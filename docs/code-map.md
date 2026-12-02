@@ -70,6 +70,9 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
   and `styles/` holds the editor CSS and fonts. `components/RepeatedWordUnderlines.tsx` draws the
   repeated-word underlines beside the editor's content; `lib/repeated-word-tracker.ts` follows
   them through edits and `lib/verse-text-dom.ts` finds a verse's words in the DOM.
+  `components/RepeatedWordContextMenu.tsx` opens the right-click menu on an underlined word
+  (`RepeatedWordMenu` in `src/features/checks/components/`), `lib/repeated-word-fixes.ts`
+  removes the repeated word and `lib/usj-verse-text.ts` finds a verse's words in USJ.
 - `src/features/pericopes/`: pericope boundaries for a chapter
   (`GET /projects/:projectId/pericopes/:bookCode/:chapter`) and the pericope sets offered when a
   project is created.

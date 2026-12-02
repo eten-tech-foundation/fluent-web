@@ -142,7 +142,7 @@ export function continuedParagraphOf(
  * Markers that carry structure or apparatus rather than the verse's own words. A footnote's text
  * belongs to the note, not to the sentence it hangs off, so it must not be folded into the row.
  */
-const NON_TEXT_MARKER_TYPES = new Set([
+export const NON_TEXT_MARKER_TYPES = new Set([
   'book',
   'chapter',
   'verse',
