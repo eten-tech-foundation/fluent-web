@@ -436,6 +436,61 @@ describe('useRepeatedWordsCheck — saveCounter re-fires', () => {
     expect(result.current.data?.result?.findings).toHaveLength(0);
   });
 
+  it('shows no findings once every verse is emptied, before the next auto-save', async () => {
+    mockPost(makeResponse(1));
+    const { result, rerender } = renderHook(
+      (content: string) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content }],
+          saveCounter: 0,
+          enabled: true,
+        }),
+      { initialProps: 'the the', wrapper: makeWrapper() }
+    );
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(1));
+
+    // Every verse emptied; the auto-save that moves saveCounter on hasn't happened yet.
+    rerender('');
+    await waitFor(() => expect(result.current.data).toBeUndefined());
+  });
+
+  it('never shows a check that settles after every verse was emptied', async () => {
+    let release: (() => void) | undefined;
+    server.use(
+      http.post(CHECK_URL, async () => {
+        await new Promise<void>(resolve => (release = resolve));
+        return HttpResponse.json(makeResponse(1));
+      })
+    );
+    const queryClient = createTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    let settled = false;
+    const unsubscribe = queryClient.getQueryCache().subscribe(event => {
+      if (event.type === 'updated' && event.action.type === 'success') settled = true;
+    });
+    const { result, rerender } = renderHook(
+      (content: string) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content }],
+          saveCounter: 0,
+          enabled: true,
+        }),
+      { initialProps: 'the the', wrapper }
+    );
+    // The check is in flight: its request reached the server and waits there.
+    await waitFor(() => expect(release).toBeDefined());
+
+    rerender('');
+    release?.();
+    // The check from before the stop settles, under a key the stopped check no longer reads.
+    await waitFor(() => expect(settled).toBe(true));
+    unsubscribe();
+    expect(result.current.data).toBeUndefined();
+  });
+
   it('never serves the results of an earlier visit to a new visit of the chapter', async () => {
     // The app's cache: results outlive the drafting page for gcTime (5 minutes).
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

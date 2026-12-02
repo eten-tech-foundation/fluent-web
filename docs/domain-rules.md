@@ -362,7 +362,9 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   and the editor's underlines keep the result of the check that settled last, only when it
   succeeded and the check kept running since (a failed check, or every verse emptied, leaves
   nothing to keep). The key also holds a number for each visit to the page, so a visit never
-  gets an earlier visit's cached results. The request and response types in
+  gets an earlier visit's cached results, and a number that moves on whenever the check stops
+  (every verse emptied), so a stopped check shows no findings, even before the next save, and a
+  check that settles after the stop is never shown. The request and response types in
   `src/features/checks/checks.types.ts` are snake_case to match the AI-tools wire contract
   (the response is [fluent-ai](https://github.com/eten-tech-foundation/fluent-ai)'s envelope
   as-is), so don't rename them. The request sends the milestone's `project_unit_id`, not a project id: fluent-api works
@@ -370,9 +372,10 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   ([fluent-api#420](https://github.com/eten-tech-foundation/fluent-api/issues/420)). Tests:
   `src/features/checks/hooks/useRepeatedWordsCheck.test.ts` › "re-runs the check when saveCounter
   changes", "keeps the last findings while the check after an auto-save runs (#651)", "does not
-  bring back findings from before a failed check while the next one runs", "never serves the
-  results of an earlier visit to a new visit of the chapter" and "sends the project unit id,
-  never the project id (#420 regression)".
+  bring back findings from before a failed check while the next one runs", "shows no findings
+  once every verse is emptied, before the next auto-save", "never shows a check that settles
+  after every verse was emptied", "never serves the results of an earlier visit to a new visit
+  of the chapter" and "sends the project unit id, never the project id (#420 regression)".
 - AI suggestions run only when AI is on, the chapter is in Draft and the page isn't read only. The
   page queues work (`queue-next` or `queue-pericopes`), then polls every 5 seconds, once for a verse
   and up to 12 times for a pericope (`src/features/bible/hooks/useAiSuggestions.ts`). Tests:

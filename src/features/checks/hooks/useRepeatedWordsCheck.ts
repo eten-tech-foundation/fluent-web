@@ -160,12 +160,15 @@ interface SettledCheck {
 /**
  * Chapter-wide Repeated Word Check query (W3/W4/W10).
  *
- * Keyed on `(chapterAssignmentId, visit, saveCounter)` so it re-runs on each
- * successful auto-save. `visit` is new on every mount of the drafting page:
- * `saveCounter` starts again at 0 on each visit, so without it a visit within
- * the cache's lifetime would be served the earlier visit's results as current,
- * and the editor would underline words of text they were never checked
- * against (#651). Consumes the full `ToolJobResponse` envelope and branches on
+ * Keyed on `(chapterAssignmentId, visit, generation, saveCounter)` so it
+ * re-runs on each successful auto-save. `visit` is new on every mount of the
+ * drafting page: `saveCounter` starts again at 0 on each visit, so without it
+ * a visit within the cache's lifetime would be served the earlier visit's
+ * results as current, and the editor would underline words of text they were
+ * never checked against (#651). `generation` moves on whenever the check stops
+ * running (every verse emptied), so a stopped check shows no findings, even
+ * before the next auto-save, and a check that settles after the stop is never
+ * shown. Consumes the full `ToolJobResponse` envelope and branches on
  * `status`:
  *  - `completed` ⇒ the synchronous case today; findings are in `result`.
  *  - `queued` / `running` ⇒ a future async tool; the shape is identical, so a
@@ -196,18 +199,23 @@ export const useRepeatedWordsCheck = ({
   const running = enabled && hasContent;
   const [visit] = useState(() => (checkVisits += 1));
   const settledRef = useRef<SettledCheck | undefined>(undefined);
-  // Bumped whenever the check stops running, so a check still in flight then can't come back as
-  // placeholder data once it runs again.
+  // Bumped whenever the check stops running (every verse emptied, or the caller turned it off).
+  // It is part of the query key: a stopped check then reads a key with nothing cached under it,
+  // so the panel and the underlines show no findings until the check runs again, and a check
+  // still in flight when it stopped settles under the old key, where nothing reads it. The ref
+  // keeps that check out of the placeholder too (`settle` below).
   const generationRef = useRef(0);
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     if (running) return;
     generationRef.current += 1;
     settledRef.current = undefined;
+    setGeneration(generationRef.current);
   }, [running]);
 
   return useQuery<HydratedRepeatedWordsResponse>({
-    queryKey: ['repeated-words', projectItem.chapterAssignmentId, visit, saveCounter],
+    queryKey: ['repeated-words', projectItem.chapterAssignmentId, visit, generation, saveCounter],
     queryFn: async () => {
       const generation = generationRef.current;
       // The placeholder follows the latest check to settle, of those run since the check last
