@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -312,6 +312,165 @@ describe('useRepeatedWordsCheck — saveCounter re-fires', () => {
 
     rerender(1);
     await waitFor(() => expect(calls.count).toBe(2));
+  });
+
+  it('keeps the last findings while the check after an auto-save runs (#651)', async () => {
+    let release = () => {};
+    let calls = 0;
+    server.use(
+      http.post(CHECK_URL, async () => {
+        calls += 1;
+        if (calls > 1) await new Promise<void>(resolve => (release = resolve));
+        return HttpResponse.json(makeResponse(calls === 1 ? 1 : 0));
+      })
+    );
+    const { result, rerender } = renderHook(
+      (saveCounter: number) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content: 'the the' }],
+          saveCounter,
+          enabled: true,
+        }),
+      { initialProps: 0, wrapper: makeWrapper() }
+    );
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(1));
+
+    rerender(1);
+    await waitFor(() => expect(calls).toBe(2));
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.data?.result?.findings).toHaveLength(1);
+
+    release();
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(0));
+    expect(result.current.isPlaceholderData).toBe(false);
+  });
+
+  it('drops the last findings once the check stops running', async () => {
+    mockPost(makeResponse(1));
+    const { result, rerender } = renderHook(
+      ({ saveCounter, content }: { saveCounter: number; content: string }) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content }],
+          saveCounter,
+          enabled: true,
+        }),
+      { initialProps: { saveCounter: 0, content: 'the the' }, wrapper: makeWrapper() }
+    );
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(1));
+
+    rerender({ saveCounter: 1, content: '' });
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it('does not bring back findings from before a failed check while the next one runs', async () => {
+    let calls = 0;
+    let release = () => {};
+    server.use(
+      http.post(CHECK_URL, async () => {
+        calls += 1;
+        if (calls === 2) return HttpResponse.json({ message: 'failed' }, { status: 502 });
+        if (calls === 3) await new Promise<void>(resolve => (release = resolve));
+        return HttpResponse.json(makeResponse(calls === 1 ? 1 : 0));
+      })
+    );
+    const { result, rerender } = renderHook(
+      (saveCounter: number) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content: 'the the' }],
+          saveCounter,
+          enabled: true,
+        }),
+      { initialProps: 0, wrapper: makeWrapper() }
+    );
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(1));
+
+    rerender(1);
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+
+    rerender(2);
+    await waitFor(() => expect(calls).toBe(3));
+    expect(result.current.isPlaceholderData).toBe(false);
+    expect(result.current.data).toBeUndefined();
+
+    release();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.result?.findings).toHaveLength(0);
+  });
+
+  it('does not bring back findings from before the check stopped running', async () => {
+    let calls = 0;
+    let release = () => {};
+    server.use(
+      http.post(CHECK_URL, async () => {
+        calls += 1;
+        if (calls === 2) await new Promise<void>(resolve => (release = resolve));
+        return HttpResponse.json(makeResponse(calls === 1 ? 1 : 0));
+      })
+    );
+    const { result, rerender } = renderHook(
+      ({ saveCounter, content }: { saveCounter: number; content: string }) =>
+        useRepeatedWordsCheck({
+          projectItem: makeProjectItem(),
+          verses: [{ verseNumber: 3, content }],
+          saveCounter,
+          enabled: true,
+        }),
+      { initialProps: { saveCounter: 0, content: 'the the' }, wrapper: makeWrapper() }
+    );
+    await waitFor(() => expect(result.current.data?.result?.findings).toHaveLength(1));
+
+    // Every verse emptied: the check stops running.
+    rerender({ saveCounter: 1, content: '' });
+    expect(result.current.data).toBeUndefined();
+
+    rerender({ saveCounter: 2, content: 'A new verse' });
+    await waitFor(() => expect(calls).toBe(2));
+    expect(result.current.data).toBeUndefined();
+
+    release();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.result?.findings).toHaveLength(0);
+  });
+
+  it('never serves the results of an earlier visit to a new visit of the chapter', async () => {
+    // The app's cache: results outlive the drafting page for gcTime (5 minutes).
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    let calls = 0;
+    let release = () => {};
+    server.use(
+      http.post(CHECK_URL, async () => {
+        calls += 1;
+        if (calls === 2) await new Promise<void>(resolve => (release = resolve));
+        return HttpResponse.json(makeResponse(calls === 1 ? 1 : 0));
+      })
+    );
+    const useVisit = () =>
+      useRepeatedWordsCheck({
+        projectItem: makeProjectItem(),
+        verses: [{ verseNumber: 3, content: 'the the' }],
+        saveCounter: 0,
+        enabled: true,
+      });
+
+    const first = renderHook(useVisit, { wrapper });
+    await waitFor(() => expect(first.result.current.data?.result?.findings).toHaveLength(1));
+    first.unmount();
+
+    const second = renderHook(useVisit, { wrapper });
+    expect(second.result.current.data).toBeUndefined();
+    await waitFor(() => expect(calls).toBe(2));
+    expect(second.result.current.data).toBeUndefined();
+
+    release();
+    await waitFor(() => expect(second.result.current.data?.result?.findings).toHaveLength(0));
+    second.unmount();
+    queryClient.clear();
   });
 });
 

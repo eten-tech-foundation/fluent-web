@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+
 import { useQuery } from '@tanstack/react-query';
 
 import { config } from '@/lib/config';
@@ -145,12 +147,26 @@ export interface UseRepeatedWordsCheckParams {
   enabled?: boolean;
 }
 
+/** Counts the visits to a chapter's drafting page, so no visit is served another's results. */
+let checkVisits = 0;
+
+/** What the last check to settle left, while it is still the one to show during the next. */
+interface SettledCheck {
+  saveCounter: number;
+  /** Its result, or undefined when it failed. */
+  data: HydratedRepeatedWordsResponse | undefined;
+}
+
 /**
  * Chapter-wide Repeated Word Check query (W3/W4/W10).
  *
- * Keyed on `(chapterAssignmentId, saveCounter)` so it re-runs on each
- * successful auto-save. Consumes the full `ToolJobResponse` envelope and
- * branches on `status`:
+ * Keyed on `(chapterAssignmentId, visit, saveCounter)` so it re-runs on each
+ * successful auto-save. `visit` is new on every mount of the drafting page:
+ * `saveCounter` starts again at 0 on each visit, so without it a visit within
+ * the cache's lifetime would be served the earlier visit's results as current,
+ * and the editor would underline words of text they were never checked
+ * against (#651). Consumes the full `ToolJobResponse` envelope and branches on
+ * `status`:
  *  - `completed` ⇒ the synchronous case today; findings are in `result`.
  *  - `queued` / `running` ⇒ a future async tool; the shape is identical, so a
  *    `refetchInterval` can be added later without reshaping callers (D3/D9).
@@ -158,11 +174,15 @@ export interface UseRepeatedWordsCheckParams {
  *    they arrive here as `query.isError` (handled by the panel's inline error,
  *    W9).
  *
- * Note on stale data: TanStack only retains the previous `data` on a refetch of
- * the *same* query key. Because the key includes `saveCounter`, each auto-save
- * is effectively a NEW key — so a failed re-check after a save leaves `data`
- * `undefined`, not the prior findings. The panel handles this purely via
- * `isError` (it does not rely on stale `data` surviving the error).
+ * Note on stale data: because the key includes `saveCounter`, each auto-save is
+ * a NEW key. While its check runs, the result of the check that settled last
+ * stays in `data` as placeholder data, so neither the panel nor the editor's
+ * underlines (#651) blink out on every auto-save; the new result replaces it
+ * when it settles. Only a success is kept that way: when the check that
+ * settled last failed, or the check stopped running since (every verse
+ * emptied), there is no placeholder, so findings the panel already dropped
+ * never come back. A failed re-check leaves `data` `undefined`, not the prior
+ * findings; the panel handles that purely via `isError`.
  *
  * Follows the fetch pattern in `features/bible/hooks/useBibleTarget.ts`.
  */
@@ -173,10 +193,31 @@ export const useRepeatedWordsCheck = ({
   enabled = true,
 }: UseRepeatedWordsCheckParams) => {
   const hasContent = verses.some(v => v.content.trim() !== '');
+  const running = enabled && hasContent;
+  const [visit] = useState(() => (checkVisits += 1));
+  const settledRef = useRef<SettledCheck | undefined>(undefined);
+  // Bumped whenever the check stops running, so a check still in flight then can't come back as
+  // placeholder data once it runs again.
+  const generationRef = useRef(0);
+
+  useEffect(() => {
+    if (running) return;
+    generationRef.current += 1;
+    settledRef.current = undefined;
+  }, [running]);
 
   return useQuery<HydratedRepeatedWordsResponse>({
-    queryKey: ['repeated-words', projectItem.chapterAssignmentId, saveCounter],
+    queryKey: ['repeated-words', projectItem.chapterAssignmentId, visit, saveCounter],
     queryFn: async () => {
+      const generation = generationRef.current;
+      // The placeholder follows the latest check to settle, of those run since the check last
+      // started running.
+      const settle = (data: HydratedRepeatedWordsResponse | undefined) => {
+        const last = settledRef.current;
+        if (generation !== generationRef.current || (last && last.saveCounter > saveCounter))
+          return;
+        settledRef.current = { saveCounter, data };
+      };
       const request = buildRepeatedWordsRequest(projectItem, verses);
       // Snapshot the verses-as-checked, keyed exactly like the findings'
       // snt_id, so the card can window each finding against the text it was
@@ -189,18 +230,20 @@ export const useRepeatedWordsCheck = ({
         const response = await postRepeatedWordsCheck(request);
         // Hydrate: the findings and the snapshot they were computed against
         // travel together (see HydratedRepeatedWordsResponse).
-        return { ...response, verseTextBySntId };
+        const hydrated = { ...response, verseTextBySntId };
+        settle(hydrated);
+        return hydrated;
       } catch (error) {
+        settle(undefined);
         Logger.logException(error, { context: 'Repeated-words check failed' });
         throw error;
       }
     },
-    enabled: enabled && hasContent,
+    enabled: running,
+    // See the stale-data note above.
+    placeholderData: running ? () => settledRef.current?.data : undefined,
     // No automatic retry: a failed check surfaces immediately as `isError` so
-    // the panel can render its inline error line (W9). (We do NOT rely on
-    // TanStack keeping stale `data` here — the `saveCounter` query key changes
-    // on each save, so the prior findings are not retained across a failed
-    // re-check; see the stale-data note in the docblock above.)
+    // the panel can render its inline error line (W9).
     retry: false,
   });
 };

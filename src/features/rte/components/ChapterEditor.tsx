@@ -7,6 +7,7 @@ import { useForwardTextDeletion } from '../hooks/useForwardTextDeletion';
 import { useHeadingEnter } from '../hooks/useHeadingEnter';
 import { useNativeRtlSelection } from '../hooks/useNativeRtlSelection';
 import { useProtectedVerseMarkers } from '../hooks/useProtectedVerseMarkers';
+import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
 import { PARAGRAPH_MARKER } from '../lib/block-types';
@@ -39,6 +40,7 @@ import { verseAtCaret } from '../lib/verse-numbers';
 import { ActiveVerseOutline } from './ActiveVerseOutline';
 import { FormatBar } from './FormatBar';
 import { HeadingValidationMessage } from './HeadingValidationMessage';
+import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
 import { SectionHeadingDialog } from './SectionHeadingDialog';
 
 import '../styles/usj-nodes.css';
@@ -126,6 +128,8 @@ export function ChapterEditor({
   const knownVersesRef = useRef<PericopeVerseText[]>(
     usjToPericopeVerses(pericopeVersesToUsj(verses, chapterNumber, bookCode))
   );
+  const repeatedWords = useRepeatedWordTracking(knownVersesRef.current);
+  const trackRepeatedWords = repeatedWords.track;
   /** USJ we pushed in ourselves; the editor echoes it straight back and that is not an edit. */
   const suppressedJsonRef = useRef('');
   const [blockMarker, setBlockMarker] = useState<string | undefined>();
@@ -153,11 +157,12 @@ export function ChapterEditor({
       setHeadingError(null);
       const usj = pericopeVersesToUsj(next, chapterNumber, bookCode);
       knownVersesRef.current = usjToPericopeVerses(usj);
+      trackRepeatedWords(knownVersesRef.current);
       suppressedJsonRef.current = JSON.stringify(usj);
       editorRef.current?.setUsj(usj);
       return usj;
     },
-    [bookCode, chapterNumber]
+    [bookCode, chapterNumber, trackRepeatedWords]
   );
 
   // Text the parent wrote that the editor never held: the drafting surface fills an empty verse
@@ -191,6 +196,9 @@ export function ChapterEditor({
       suppressedJsonRef.current = json;
 
       const derived = usjToPericopeVerses(usj);
+      // First, as the editor commits, ahead of the DOM observers that redraw the underlines, so
+      // they are placed for the text about to show. It never throws, so it can't hold up the save.
+      trackRepeatedWords(derived);
       const error = headingErrorIn(derived);
       setHeadingError(error);
       if (error) return;
@@ -203,7 +211,7 @@ export function ChapterEditor({
       });
       onVersesChange(changed);
     },
-    [onVersesChange]
+    [onVersesChange, trackRepeatedWords]
   );
 
   const activeVerseRef = useRef<number | undefined>(undefined);
@@ -428,6 +436,7 @@ export function ChapterEditor({
               surfaceRef={surfaceRef}
               onActiveVerseChange={trackActiveVerse}
             />
+            <RepeatedWordUnderlines layerRef={surfaceRef} tracker={repeatedWords.tracker} />
           </div>
         </div>
       </div>

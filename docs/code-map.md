@@ -67,7 +67,9 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
   `/translation` and `/view` routes both render it, and `/view` is read only.
 - `src/features/rte/`: the rich text editor built on platform-editor's `Editorial`, used by the
   chapter view and the pericope view. `lib/pericope-usj.ts` converts verse rows to USJ and back,
-  and `styles/` holds the editor CSS and fonts.
+  and `styles/` holds the editor CSS and fonts. `components/RepeatedWordUnderlines.tsx` draws the
+  repeated-word underlines beside the editor's content; `lib/repeated-word-tracker.ts` follows
+  them through edits and `lib/verse-text-dom.ts` finds a verse's words in the DOM.
 - `src/features/pericopes/`: pericope boundaries for a chapter
   (`GET /projects/:projectId/pericopes/:bookCode/:chapter`) and the pericope sets offered when a
   project is created.
@@ -79,7 +81,10 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 - `src/features/checks/`: the repeated word check on the drafting page. `hooks/useRepeatedWordsCheck.ts`
   calls `POST /ai/tools/greek-room/repeated-words`, `hooks/useSuppressions.ts` keeps the findings a
   translator dismissed (`GET|PUT /self/settings` and the chapter's editor state) and
-  `components/ChecksPanel.tsx` shows the results. The runtime flag `repeatedWordCheck` turns it on.
+  `components/ChecksPanel.tsx` shows the results. `hooks/useRepeatedWordHighlights.ts` turns the
+  same findings into words for the rich text editor to underline, which `DraftingUI` passes down
+  through `RepeatedWordsContext` (`src/features/rte/lib/repeated-words-context.ts`). The runtime
+  flag `repeatedWordCheck` turns it on.
 - `src/features/tts/`: audio for the source and reference Bibles on the drafting page, with verse,
   pericope and chapter players and the Hide Audio setting. `resolver/` picks a recording or
   synthesized speech for each verse, and `resolver/licenceFence.ts` decides whether speech may be
@@ -129,5 +134,5 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 `docs/features/` holds the proposals, designs and plans behind most features. Some status lines
 there are out of date, so check the code before you rely on one. `docs/features/rte-poc/` and
 `docs/features/lynx-client-usfm-poc/` describe proofs of concept whose code isn't on `main`, and
-`docs/features/repeated-word-check/highlight-in-verse-suggestion.md` is a proposal that wasn't
-built.
+`docs/features/repeated-word-check/highlight-in-verse-suggestion.md` is a proposal that
+`docs/features/repeated-word-check/design.md` replaced.

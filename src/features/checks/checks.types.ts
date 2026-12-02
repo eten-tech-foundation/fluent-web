@@ -55,7 +55,7 @@ export interface RepeatedWordsRequest {
 export interface RepeatedWordsFinding {
   /** Verse identifier, e.g. `"JDG 4:3"` (USFM book code; see W4). */
   snt_id: string;
-  /** The repeated pair, NFC + lowercased by Greek Room, e.g. `"the the"`. */
+  /** The repeated pair, lowercased by Greek Room (no other normalization), e.g. `"the the"`. */
   repeated_word: string;
   /** The original surface text as it appeared (preserves casing); display only. */
   surf: string;
@@ -162,4 +162,31 @@ export interface ResolvedFinding {
 export interface ResolvedFindings {
   active: ResolvedFinding[];
   inactive: ResolvedFinding[];
+}
+
+/** A stretch of a verse's text, as UTF-16 offsets (`end` exclusive). */
+export interface TextSpan {
+  start: number;
+  end: number;
+}
+
+/**
+ * One flagged pair, found in the verse text it was checked against, for the rich text editor to
+ * underline (#651). Inactive (ignored) occurrences are kept too, so the editor can follow their
+ * words through edits and underline them again the moment "Undo Ignore" brings them back.
+ */
+export interface RepeatedWordHighlight {
+  /** The occurrence identity from the cascade (`ResolvedFinding.occurrenceKey`). */
+  occurrenceKey: string;
+  verseNumber: number;
+  /** The pair as Greek Room reports it, lowercased and nothing else (`"the the"`). */
+  repeatedWord: string;
+  /** The verse text as checked; `first` and `second` are offsets in it. */
+  checkedText: string;
+  /** The first word of the pair. */
+  first: TextSpan;
+  /** The second word, the one "Remove repeated word" deletes. */
+  second: TextSpan;
+  /** Whether the cascade still flags it; only active occurrences are underlined. */
+  isActive: boolean;
 }

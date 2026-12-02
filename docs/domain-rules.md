@@ -208,6 +208,23 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   `src/features/bible/components/PericopeRteGroup.test.tsx` › "makes that verse the active one
   without scrolling the page", "leaves a pericope that is not the active one to the click (#479)"
   and "makes the pericope active, as a click does".
+- Repeated-word underlines (#651) are drawn in a layer beside the editor's content
+  (`src/features/rte/components/RepeatedWordUnderlines.tsx`), never as Editorial annotations, so
+  they never reach USJ, a saved verse, the USFM export or the undo history. Each flag's words are
+  followed through every change the editor commits with a character diff
+  (`RepeatedWordTracker`), so typing elsewhere in the verse never moves an underline onto a
+  neighbouring word, and an underline only ever covers one whole word: a word that can't be
+  followed exactly drops the flag until the next check. Following the words never throws, so it
+  can't hold up a save. `readVerseTexts` reads a verse off the DOM as the save path gets it from
+  the editor's USJ export (single spaces between character markers included; text of markers
+  the editor doesn't know is the one exception, carried like an edit). Only active
+  occurrences are underlined. Tests: `src/features/rte/components/RepeatedWordUnderlines.test.tsx`
+  › "underlines both words of each active flag, outside the editable text", "keeps each underline
+  on its words while the translator types before them" and "never holds up the save when
+  following the flags fails"; `src/features/rte/lib/repeated-word-tracker.test.ts` › "places
+  a check that lands after edits on both sides of the pair on the words alone";
+  `src/features/rte/lib/verse-text-dom.test.tsx` › "keeps the single spaces between character
+  markers that the saved text keeps".
 - Some code works around bugs in Editorial 0.8.15. Keep it, and check it in a real browser when
   you upgrade `@eten-tech-foundation/platform-editor`: undo and redo shortcuts
   (`src/features/rte/lib/history-shortcuts.ts`), copy and paste
@@ -341,14 +358,21 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   Tests: `src/features/projects/components/AssignProjectUser.test.tsx` › "renders extended warning
   banner copy when member has active assignments".
 - The repeated word check reruns after every successful save, because a counter that goes up
-  after each save is part of its query key. It doesn't poll. The request and response types in
+  after each save is part of its query key. It doesn't poll. While the new check runs, the panel
+  and the editor's underlines keep the result of the check that settled last, only when it
+  succeeded and the check kept running since (a failed check, or every verse emptied, leaves
+  nothing to keep). The key also holds a number for each visit to the page, so a visit never
+  gets an earlier visit's cached results. The request and response types in
   `src/features/checks/checks.types.ts` are snake_case to match the AI-tools wire contract
   (the response is [fluent-ai](https://github.com/eten-tech-foundation/fluent-ai)'s envelope
   as-is), so don't rename them. The request sends the milestone's `project_unit_id`, not a project id: fluent-api works
   out the project and fills in fluent-ai's `project_id`/`project_name`
   ([fluent-api#420](https://github.com/eten-tech-foundation/fluent-api/issues/420)). Tests:
   `src/features/checks/hooks/useRepeatedWordsCheck.test.ts` › "re-runs the check when saveCounter
-  changes" and "sends the project unit id, never the project id (#420 regression)".
+  changes", "keeps the last findings while the check after an auto-save runs (#651)", "does not
+  bring back findings from before a failed check while the next one runs", "never serves the
+  results of an earlier visit to a new visit of the chapter" and "sends the project unit id,
+  never the project id (#420 regression)".
 - AI suggestions run only when AI is on, the chapter is in Draft and the page isn't read only. The
   page queues work (`queue-next` or `queue-pericopes`), then polls every 5 seconds, once for a verse
   and up to 12 times for a pericope (`src/features/bible/hooks/useAiSuggestions.ts`). Tests:
