@@ -1,6 +1,8 @@
+import { useState } from 'react';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { renderWithProviders, screen } from '@/test/render';
+import { renderWithProviders, screen, waitFor, within } from '@/test/render';
 
 import { type ResolvedFinding, type ResolvedFindings } from '../checks.types';
 
@@ -344,6 +346,73 @@ describe('ChecksPanel — callback wiring', () => {
     await user.click(screen.getByRole('switch', { name: 'Show Ignored' }));
     await user.click(screen.getByRole('button', { name: 'Undo Ignore' }));
     expect(h.onUndo).toHaveBeenCalledWith(inactiveFinding);
+  });
+});
+
+describe('ChecksPanel — focus after a confirmed Ignore Everywhere', () => {
+  /** The panel as DraftingUI drives it: Ignore Everywhere makes every finding of the pair inactive. */
+  const Harness = ({ initial }: { initial: ResolvedFinding[] }) => {
+    const [findings, setFindings] = useState(initial);
+    return (
+      <ChecksPanel
+        globalIgnoresAvailable
+        isError={false}
+        resolved={{
+          active: findings.filter(f => f.isActive),
+          inactive: findings.filter(f => !f.isActive),
+        }}
+        verseTextBySntId={emptySnapshot}
+        onIgnoreEverywhere={word =>
+          setFindings(all =>
+            all.map(
+              (f): ResolvedFinding =>
+                f.finding.repeated_word === word
+                  ? { ...f, isActive: false, inactiveReason: 'global' }
+                  : f
+            )
+          )
+        }
+        onIgnoreHere={vi.fn()}
+        onStopIgnoringEverywhere={vi.fn()}
+        onUndo={vi.fn()}
+      />
+    );
+  };
+
+  const row = (surf: string) =>
+    screen.getByText(surf).closest<HTMLElement>('[data-testid="finding-row"]');
+
+  it('moves focus to the nearest finding still in the list, and to the panel when none is left', async () => {
+    const { user } = renderWithProviders(
+      <Harness
+        initial={[
+          active('JDG 4:1', 'the the'),
+          active('JDG 4:2', 'the the'),
+          active('JDG 4:3', 'and and'),
+          active('JDG 4:4', 'for for'),
+        ]}
+      />
+    );
+    const confirm = async (surf: string) => {
+      await user.click(within(row(surf)!).getByRole('button', { name: 'Ignore Everywhere' }));
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Ignore Everywhere' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+
+    // Both "the the" rows go, so focus skips the second one and lands on the row after it.
+    await confirm('the the (in JDG 4:1)');
+    await waitFor(() => expect(row('and and (in JDG 4:3)')).toHaveFocus());
+    expect(screen.queryByText('the the (in JDG 4:2)')).not.toBeInTheDocument();
+
+    // Nothing below the last row: the row above it takes focus.
+    await confirm('for for (in JDG 4:4)');
+    await waitFor(() => expect(row('and and (in JDG 4:3)')).toHaveFocus());
+
+    // The last finding: focus stays in the panel.
+    await confirm('and and (in JDG 4:3)');
+    expect(screen.getByText('No issues found')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('checks-panel-scroll')).toHaveFocus());
   });
 });
 

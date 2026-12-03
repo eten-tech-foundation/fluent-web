@@ -119,6 +119,20 @@ const VerseContext: React.FC<VerseContextProps> = ({
 };
 
 /**
+ * Where focus can go after a confirmed Ignore Everywhere. The confirm takes the row out of the
+ * list, and the button the dialog would give focus back to goes with it. So before it goes, this
+ * reads the other active rows in the Checks panel, nearest first (the ones below it, then the ones
+ * above), and the panel itself last, for when no finding is left.
+ */
+const focusTargetsAround = (row: HTMLElement | null): HTMLElement[] => {
+  const panel = row?.closest<HTMLElement>('[data-checks-panel]');
+  if (!row || !panel) return [];
+  const rows = Array.from(panel.querySelectorAll<HTMLElement>('[data-active-finding]'));
+  const at = rows.indexOf(row);
+  return [...rows.slice(at + 1), ...rows.slice(0, at).reverse(), panel];
+};
+
+/**
  * One repeated-word finding row (§5.1, §6.4–§6.5).
  *
  * - **Active** findings show the context snippet plus two solid-blue buttons,
@@ -143,12 +157,24 @@ export const FindingRow: React.FC<FindingRowProps> = ({
   onStopIgnoringEverywhere,
 }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
   const ignoreEverywhereRef = useRef<HTMLButtonElement>(null);
+  // Read on confirm, while the row is still in the list (see focusTargetsAround).
+  const focusTargetsRef = useRef<HTMLElement[]>([]);
   const { finding, isActive, inactiveReason, occurrenceKey } = resolved;
 
   if (isActive) {
     return (
-      <div className='py-2' data-testid='finding-row'>
+      // tabIndex -1: focus can land on the row when Ignore Everywhere takes a row near it out of
+      // the list. It is a place to go on from, not a Tab stop, and not a button that an Enter
+      // still held down would press.
+      <div
+        ref={rowRef}
+        data-active-finding
+        className='py-2'
+        data-testid='finding-row'
+        tabIndex={-1}
+      >
         <VerseContext isActive finding={finding} verseTextBySntId={verseTextBySntId} />
         <div className='mt-2 flex flex-wrap gap-2'>
           <Button size='sm' type='button' onClick={() => onIgnoreHere(occurrenceKey)}>
@@ -170,11 +196,18 @@ export const FindingRow: React.FC<FindingRowProps> = ({
           open={confirmOpen}
           onCloseAutoFocus={event => {
             // The dialog has no trigger to give focus back to, so keyboard users would lose their
-            // place in the panel. A confirm takes the row out of the list, and the button with it.
+            // place in the panel. Cancel and Escape leave the button where it was. A confirm takes
+            // the row out of the list, button and all, so focus goes to the nearest row still there.
             event.preventDefault();
-            ignoreEverywhereRef.current?.focus();
+            const target =
+              ignoreEverywhereRef.current ?? focusTargetsRef.current.find(el => el.isConnected);
+            focusTargetsRef.current = [];
+            target?.focus();
           }}
-          onConfirm={() => onIgnoreEverywhere(finding.repeated_word)}
+          onConfirm={() => {
+            focusTargetsRef.current = focusTargetsAround(rowRef.current);
+            onIgnoreEverywhere(finding.repeated_word);
+          }}
           onOpenChange={setConfirmOpen}
         />
       </div>

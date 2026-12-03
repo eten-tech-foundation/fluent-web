@@ -169,7 +169,14 @@ export const ChecksPanel: React.FC<ChecksPanelProps> = ({
     // Like ResourcePanel, each tab body owns its own scrolling: the LeftPanel
     // tabpanel is a clipped `min-h-0 flex-1` slot, so without `overflow-y-auto`
     // here findings past the fold would be unreachable.
-    <div className='h-full overflow-y-auto px-1 py-3' data-testid='checks-panel-scroll'>
+    <div
+      data-checks-panel
+      className='h-full overflow-y-auto px-1 py-3'
+      data-testid='checks-panel-scroll'
+      // Focus lands here when a confirmed Ignore Everywhere takes the last finding out of the
+      // list (FindingRow); -1 keeps it out of the Tab order.
+      tabIndex={-1}
+    >
       {isError && (
         <p className='mb-2 text-sm text-red-500' role='alert'>
           Checks failed to refresh
