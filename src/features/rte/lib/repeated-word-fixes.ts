@@ -9,6 +9,7 @@ import { usjToPericopeVerses, type PericopeVerseText } from './pericope-usj';
 import { sameCheck, type PairSpans, type RepeatedWordTracker } from './repeated-word-tracker';
 import {
   documentRange,
+  NOT_IN_DOCUMENT,
   usjVerseTexts,
   type UsjTextPoint,
   type UsjVerseText,
@@ -32,19 +33,29 @@ const blankBetween = (fromNode: Node, fromOffset: number, toNode: Node, toOffset
 /**
  * Whether the selection leaves the Fluent menu in charge (#652): nothing selected, or a selection
  * of one or both words of the pair. Whitespace at its edges doesn't count, so the second word
- * selected by a double-click, which takes the space after it on Windows, still qualifies.
+ * selected by a double-click, which takes the space after it on Windows, still qualifies. Firefox
+ * can hold a selection in several ranges (Ctrl and drag): every one of them must stay on the pair.
  */
 export function selectionWithinPair(found: HighlightInDom, selection: Selection | null): boolean {
-  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return true;
-  const range = selection.getRangeAt(0);
+  if (!selection) return true;
   const { first, second } = found.words;
-  const startsInside =
-    range.compareBoundaryPoints(Range.START_TO_START, first) >= 0 ||
-    blankBetween(range.startContainer, range.startOffset, first.startContainer, first.startOffset);
-  const endsInside =
-    range.compareBoundaryPoints(Range.END_TO_END, second) <= 0 ||
-    blankBetween(second.endContainer, second.endOffset, range.endContainer, range.endOffset);
-  return startsInside && endsInside;
+  for (let index = 0; index < selection.rangeCount; index++) {
+    const range = selection.getRangeAt(index);
+    if (range.collapsed) continue;
+    const startsInside =
+      range.compareBoundaryPoints(Range.START_TO_START, first) >= 0 ||
+      blankBetween(
+        range.startContainer,
+        range.startOffset,
+        first.startContainer,
+        first.startOffset
+      );
+    const endsInside =
+      range.compareBoundaryPoints(Range.END_TO_END, second) <= 0 ||
+      blankBetween(second.endContainer, second.endOffset, range.endContainer, range.endOffset);
+    if (!startsInside || !endsInside) return false;
+  }
+  return true;
 }
 
 /** A letter, a mark or a digit: a word runs on through any of them. */
@@ -92,8 +103,9 @@ export function canRemoveSecondWord(text: string, pair: PairSpans): boolean {
  * The stretch of a verse's text "Remove repeated word" deletes: the second word and the space
  * before it, when both are in the same paragraph of the document with nothing else between them.
  * At the start of a paragraph (the space before it is the paragraph break), the word and the space
- * after it. Null when neither fits, so the item is disabled: the word alone in its paragraph
- * (deleting it would leave an empty line), or a note or a verse number in the way.
+ * after it, when only the break stands between the two words. Null when neither fits, so the item
+ * is disabled: the word alone in its paragraph (deleting it would leave an empty line), or a note
+ * or a verse number in the way, on the same line or at the end of the line before.
  */
 export function removalSpan(verse: UsjVerseText, pair: PairSpans): TextSpan | null {
   const withSpaceBefore = { start: pair.first.end, end: pair.second.end };
@@ -102,6 +114,14 @@ export function removalSpan(verse: UsjVerseText, pair: PairSpans): TextSpan | nu
     candidate => candidate.start <= pair.second.start && pair.second.end <= candidate.end
   );
   if (paragraph?.start !== pair.second.start) return null;
+  const firstEnds = verse.at[pair.first.end - 1];
+  const secondStarts = verse.at[pair.second.start];
+  if (
+    firstEnds === NOT_IN_DOCUMENT ||
+    verse.embeds.some(embed => firstEnds < embed && embed < secondStarts)
+  ) {
+    return null;
+  }
   let end = pair.second.end;
   while (end < paragraph.end && /\s/u.test(verse.text[end])) end++;
   if (end === pair.second.end || end === paragraph.end) return null;

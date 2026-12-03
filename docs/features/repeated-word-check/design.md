@@ -93,7 +93,8 @@ places the caret, so the fixes are on the right button.
 - A right-click on an underlined word opens the app's dropdown menu at the pointer
   (`RepeatedWordMenu`, `src/features/checks/components/`), when nothing is selected or the
   selection is on that pair (whitespace at its edges doesn't count, so the second word selected
-  by a double-click qualifies). Anywhere else, or with a selection reaching past the pair, the
+  by a double-click qualifies; Firefox can hold a selection in several ranges, and every one must
+  be on the pair). Anywhere else, or with a selection reaching past the pair, the
   event is left alone and the browser shows its own menu, Copy and Paste included; so does any
   error while the menu opens. `RepeatedWordContextMenu` (`src/features/rte/components/`) decides,
   with `repeatedWordAt` and `selectionWithinPair`, and mounts a new menu for every opening, so
@@ -123,7 +124,8 @@ places the caret, so the fixes are on the right button.
   both words are still whole words reading the same (lowercased, as Greek Room compares them)
   with only whitespace between them, and when the stretch is one run of the document's
   characters in one paragraph: a word alone on its line (deleting it would leave an empty
-  line), a note between the words, or letters typed against a word disable it.
+  line), a note between the words (on the same line, or ending the line before the one the
+  second word starts), or letters typed against a word disable it.
   `removeRepeatedWord` (`src/features/rte/lib/repeated-word-fixes.ts`) deletes through
   `applyUpdate` with a local delta, the way the editor's paragraph edits do
   (`structural-edits.ts`): one undo step, reported through `onUsjChange` and saved like any

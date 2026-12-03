@@ -132,6 +132,34 @@ describe('removalSpan', () => {
     expect(verse.text).toBe('He said  said it.');
     expect(removalSpan(verse, pair([3, 7], [9, 13]))).toBeNull();
   });
+
+  it('refuses when a note ends the line before the line the second word starts', () => {
+    const lines = (...endOfFirst: unknown[]) => {
+      const usj = {
+        type: 'USJ',
+        version: '3.1',
+        content: [
+          {
+            type: 'para',
+            marker: 'p',
+            content: [{ type: 'verse', marker: 'v', number: '1' }, 'He said', ...endOfFirst],
+          },
+          { type: 'para', marker: 'q1', content: ['said it.'] },
+        ],
+      } as unknown as Usj;
+      const verse = usjVerseTexts(usj).get(1);
+      if (!verse) throw new Error('no verse');
+      expect(verse.text).toBe('He said said it.');
+      return verse;
+    };
+    const saidSaid = pair([3, 7], [8, 12]);
+
+    expect(removalSpan(lines(), saidSaid)).toEqual({ start: 8, end: 13 });
+    expect(removalSpan(lines(' '), saidSaid)).toEqual({ start: 8, end: 13 });
+    expect(
+      removalSpan(lines({ type: 'note', marker: 'f', caller: '+', content: ['a note'] }), saidSaid)
+    ).toBeNull();
+  });
 });
 
 describe('selectionWithinPair', () => {
@@ -158,7 +186,14 @@ describe('selectionWithinPair', () => {
       document.getSelection()?.addRange(word(start, end));
       return selectionWithinPair(found, document.getSelection());
     };
-    return { select, found };
+    /** A selection in several ranges, as Firefox holds one (jsdom keeps only the first). */
+    const selectRanges = (...ranges: Array<[number, number]>) =>
+      selectionWithinPair(found, {
+        rangeCount: ranges.length,
+        isCollapsed: false,
+        getRangeAt: (index: number) => word(...ranges[index]),
+      } as unknown as Selection);
+    return { select, selectRanges, found };
   }
 
   it('takes no selection, or one on the pair', () => {
@@ -178,6 +213,13 @@ describe('selectionWithinPair', () => {
     const { select } = setup();
     expect(select(7, 12)).toBe(false);
     expect(select(0, 6)).toBe(false);
+  });
+
+  it('checks every range of a selection held in several, not just the first', () => {
+    const { selectRanges } = setup();
+    expect(selectRanges([3, 6], [11, 20])).toBe(false);
+    expect(selectRanges([3, 6], [7, 11])).toBe(true);
+    expect(selectRanges([3, 6], [12, 12])).toBe(true);
   });
 });
 

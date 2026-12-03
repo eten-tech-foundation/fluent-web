@@ -32,15 +32,21 @@ export interface UsjVerseText {
   points: Array<UsjTextPoint | null>;
   /** The verse's text in each of its paragraphs, as stretches of `text`. */
   paragraphs: TextSpan[];
+  /**
+   * Where the verse's notes, milestones and other embeds are, in Editorial's delta coordinates.
+   * They take no room in `text`.
+   */
+  embeds: number[];
 }
 
 interface Run {
   text: string;
   at: number[];
   points: Array<UsjTextPoint | null>;
+  embeds: number[];
 }
 
-const emptyRun = (): Run => ({ text: '', at: [], points: [] });
+const emptyRun = (): Run => ({ text: '', at: [], points: [], embeds: [] });
 
 /**
  * Every verse's saved text read off USJ exactly as `usjToPericopeVerses` reads it, keeping, for
@@ -69,8 +75,11 @@ export function usjVerseTexts(usj: Usj): Map<number, UsjVerseText> {
     (marker.content ?? []).forEach((item, index) => {
       const itemPath = path === null ? null : `${path}.content[${index}]`;
       if (typeof item === 'string') addText(run, item, position, itemPath);
-      else if (!NON_TEXT_MARKER_TYPES.has(item.type)) {
-        addMarkerText(run, item, position, item.type === 'char' ? itemPath : null);
+      else {
+        if (path !== null && item.type !== 'char') run.embeds.push(position);
+        if (!NON_TEXT_MARKER_TYPES.has(item.type)) {
+          addMarkerText(run, item, position, item.type === 'char' ? itemPath : null);
+        }
       }
       position += deltaLength(item);
     });
@@ -110,8 +119,11 @@ export function usjVerseTexts(usj: Usj): Map<number, UsjVerseText> {
         }
         runs.get(currentVerse)?.push(...pending);
         pending = [];
-      } else if (!NON_TEXT_MARKER_TYPES.has(item.type)) {
-        addMarkerText(run, item, position, item.type === 'char' ? itemPath : null);
+      } else {
+        if (item.type !== 'char') run.embeds.push(position);
+        if (!NON_TEXT_MARKER_TYPES.has(item.type)) {
+          addMarkerText(run, item, position, item.type === 'char' ? itemPath : null);
+        }
       }
       position += deltaLength(item);
     });
@@ -121,8 +133,9 @@ export function usjVerseTexts(usj: Usj): Map<number, UsjVerseText> {
 
   return new Map(
     order.map(verseNumber => {
-      const verse: UsjVerseText = { text: '', at: [], points: [], paragraphs: [] };
-      for (const { text, at, points } of runs.get(verseNumber) ?? []) {
+      const verse: UsjVerseText = { text: '', at: [], points: [], paragraphs: [], embeds: [] };
+      for (const { text, at, points, embeds } of runs.get(verseNumber) ?? []) {
+        verse.embeds.push(...embeds);
         const trimmed = text.trim();
         if (trimmed === '') continue;
         if (verse.text !== '') {
