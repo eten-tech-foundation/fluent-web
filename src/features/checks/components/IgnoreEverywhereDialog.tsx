@@ -13,7 +13,10 @@ export interface IgnoreEverywhereDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Called only when the translator confirms; Cancel just closes the dialog. */
   onConfirm: () => void;
-  /** Where focus goes when the dialog closes; by default, back to what opened it. */
+  /**
+   * Where focus goes when the dialog closes. Nothing opens it through a `DialogTrigger`, so unless
+   * this puts focus somewhere, it falls to the page.
+   */
   onCloseAutoFocus?: (event: Event) => void;
 }
 

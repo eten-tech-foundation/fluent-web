@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
@@ -143,6 +143,7 @@ export const FindingRow: React.FC<FindingRowProps> = ({
   onStopIgnoringEverywhere,
 }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const ignoreEverywhereRef = useRef<HTMLButtonElement>(null);
   const { finding, isActive, inactiveReason, occurrenceKey } = resolved;
 
   if (isActive) {
@@ -154,7 +155,12 @@ export const FindingRow: React.FC<FindingRowProps> = ({
             Ignore Here
           </Button>
           {globalIgnoresAvailable && (
-            <Button size='sm' type='button' onClick={() => setConfirmOpen(true)}>
+            <Button
+              ref={ignoreEverywhereRef}
+              size='sm'
+              type='button'
+              onClick={() => setConfirmOpen(true)}
+            >
               Ignore Everywhere
             </Button>
           )}
@@ -162,6 +168,12 @@ export const FindingRow: React.FC<FindingRowProps> = ({
 
         <IgnoreEverywhereDialog
           open={confirmOpen}
+          onCloseAutoFocus={event => {
+            // The dialog has no trigger to give focus back to, so keyboard users would lose their
+            // place in the panel. A confirm takes the row out of the list, and the button with it.
+            event.preventDefault();
+            ignoreEverywhereRef.current?.focus();
+          }}
           onConfirm={() => onIgnoreEverywhere(finding.repeated_word)}
           onOpenChange={setConfirmOpen}
         />

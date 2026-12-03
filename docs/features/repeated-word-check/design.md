@@ -109,7 +109,9 @@ places the caret, so the fixes are on the right button.
   nothing.
 - Ignore Here and Ignore Everywhere call the panel's own actions (`useSuppressions`), and
   Ignore Everywhere asks first with the panel's dialog (`IgnoreEverywhereDialog`). The cascade
-  changes at once, so the underlines do too.
+  changes at once, so the underlines do too. The dialog has no trigger of its own, so each opener
+  says where focus goes when it closes: back into the text from the menu, back to the row's
+  Ignore Everywhere button in the panel.
 - What the menu runs focuses the editor the way code does: giving focus back as it closes, and
   Remove, during which the editor focuses itself to show the caret it moved (Firefox does it
   every time). In Pericope View that focus doesn't make the box the active one and the page
