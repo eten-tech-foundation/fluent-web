@@ -623,8 +623,10 @@ describe('the right-click menu in a pericope box (#652)', () => {
     const onKeyboardFocus = vi.fn();
     const onVerseClick = vi.fn();
     const onVersesChange = vi.fn();
+    // The same flags on every render: a new list is a new check, which closes an open menu.
+    const highlights = [THE, AND];
     const editor = (over: Partial<Parameters<typeof PericopeEditor>[0]> = {}) => (
-      <RepeatedWordsContext.Provider value={{ highlights: [THE, AND], actions }}>
+      <RepeatedWordsContext.Provider value={{ highlights, actions }}>
         <PericopeEditor
           bookCode='GEN'
           chapterNumber={1}
@@ -751,6 +753,64 @@ describe('the right-click menu in a pericope box (#652)', () => {
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 50));
     });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(root));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+
+    // Not rebuilt: the edit is still in the undo history.
+    await act(async () => {
+      fireEvent.keyDown(root, { key: 'z', ctrlKey: true });
+    });
+    await waitFor(() =>
+      expect(onVersesChange).toHaveBeenLastCalledWith([
+        expect.objectContaining({ verseNumber: 1, text: 'In the the beginning and and so' }),
+      ])
+    );
+  });
+
+  it('a paragraph change that lands while the menu is open waits too, and the menu stays', async () => {
+    const { container, onVersesChange, rerenderWith } = renderPericope({ continuedParagraph: 'p' });
+    const root = await editorRoot(container);
+    const { text } = pointIn(root, 'In', 0);
+
+    await act(async () => {
+      root.focus();
+      fireEvent(text.parentElement ?? root, new MouseEvent('pointerdown', { bubbles: true }));
+      const caret = document.createRange();
+      caret.setStart(text, text.length);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(caret);
+      fireEvent(document, new Event('selectionchange'));
+    });
+    await act(async () => {
+      fireEvent(
+        root,
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertReplacementText',
+          data: '!',
+        })
+      );
+    });
+    await waitFor(() =>
+      expect(onVersesChange).toHaveBeenLastCalledWith([
+        expect.objectContaining({ verseNumber: 1, text: 'In the the beginning and and so!' }),
+      ])
+    );
+
+    // The menu takes focus out of the box; then the paragraph before changes.
+    rightClick(root, 'the beginning', 1);
+    await waitFor(() => expect(menu()).toBeInTheDocument());
+    await waitFor(() => expect(root.contains(document.activeElement)).toBe(false));
+    rerenderWith({ continuedParagraph: 'q1' });
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+    expect(menu()).toBeInTheDocument();
+
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(root));
     await act(async () => {

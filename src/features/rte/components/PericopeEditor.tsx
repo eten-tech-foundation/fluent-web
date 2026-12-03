@@ -188,21 +188,24 @@ export function PericopeEditor({
     loadIntoEditor(verses);
   }, [contentKey, loadIntoEditor, verses]);
 
+  /** True while the repeated-word menu or its dialog is open over this box (#652). */
+  const menuOpenRef = useRef(false);
+
   // The pericope before changed the paragraph it leaves open (its last two lines joined into a
   // Poetry line, say) while this one stayed open. A first verse that continues that paragraph
   // follows it, as Chapter View shows it, and its next save is read against it. A rebuild resets
   // the caret and the undo history, so if a row update from outside lands while the translator is
-  // in this box, it waits until they leave it; edits meanwhile are read the way the box was built.
+  // in this box, or has the repeated-word menu open over it, it waits until they leave it; edits
+  // meanwhile are read the way the box was built.
   useEffect(() => {
     if (contentKey !== loadedKeyRef.current || continuedParagraph === loadedOpenRef.current) return;
     loadedOpenRef.current = continuedParagraph;
     if (continuedRef.current === undefined) return;
-    if (containerRef.current?.contains(document.activeElement)) pendingRebuildRef.current = true;
+    const inUse = menuOpenRef.current || containerRef.current?.contains(document.activeElement);
+    if (inUse) pendingRebuildRef.current = true;
     else loadIntoEditor(knownVersesRef.current);
   }, [contentKey, continuedParagraph, loadIntoEditor]);
 
-  /** True while the repeated-word menu or its dialog is open over this box (#652). */
-  const menuOpenRef = useRef(false);
   const rebuildIfLeft = useCallback(() => {
     // Let focus settle: a move within the box, or the window losing focus, isn't leaving it.
     setTimeout(() => {

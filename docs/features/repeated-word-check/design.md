@@ -123,7 +123,8 @@ places the caret, so the fixes are on the right button.
   every time). In Pericope View that focus doesn't make the box the active one and the page
   doesn't scroll, so Remove in a box below the active one leaves both boxes as they were.
   Opening the menu isn't leaving the box either, so a rebuild waiting for the translator to
-  leave it keeps waiting (and the undo history stays).
+  leave it keeps waiting (and the undo history stays), and one that comes up while the menu is
+  open waits as well.
 - Remove repeated word deletes the second word and the space before it; when the word starts a
   paragraph, the word and the space after it, so no paragraph is merged. It is offered only when
   both words are still whole words reading the same (lowercased, as Greek Room compares them)
