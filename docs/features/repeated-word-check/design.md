@@ -58,10 +58,15 @@ underlined whole; a word that can't be followed exactly drops the flag until the
   views, so edits made in several places stay apart. Text typed before a word moves it, text typed
   after it doesn't, and an edit inside it changes it. A word that grew at an edge by what was
   typed is followed whole; a word deleted, replaced, split or joined to its neighbour (taking in
-  text that was already there) ends the flag. Every span is one whole word as Greek Room splits
+  text that was already there) ends the flag. So does the same text typed or deleted next to a
+  word when that leaves which word is which unknown ("the " pasted before "the the"): such an
+  edit reads the same anywhere along the same text, so the tracker moves it as early and as late
+  as it can without cutting into a word, and both must carry the words to the same place. Every
+  span is one whole word as Greek Room splits
   words, and `placed()` drops a pair that isn't, so an underline never covers a space or another
   word. When a verse reads as checked again (an undo, say), the flags take the check's own
-  offsets again. Past 200 inserted and deleted characters between two versions of a verse
+  offsets again, unless an edit known exactly (Remove repeated word) took it there. Past 200
+  inserted and deleted characters between two versions of a verse
   (`MAX_EDIT_DISTANCE`, a pasted rewrite, say) the diff stops looking for separate changes and
   takes everything from the first change to the last as one, so the flags in that stretch drop
   until the next check.

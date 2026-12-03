@@ -188,6 +188,63 @@ describe('RepeatedWordTracker', () => {
     expect(last.every(([first, second]) => first === 'the' && second === 'the')).toBe(true);
   });
 
+  it('drops the flag when the same word pasted next to it leaves which word is which unknown', () => {
+    // "the " pasted before the pair, between its words or after it: the text reads the same.
+    const tracker = trackerFor(CHECKED);
+    commit(tracker, 'In the the the beginning');
+    expect(tracker.placed()).toEqual([]);
+
+    // Pasted away from the pair, it only moves the underline along.
+    const elsewhere = trackerFor(CHECKED);
+    commit(elsewhere, 'the In the the beginning');
+    expect(underlined(elsewhere, 'the In the the beginning')).toEqual([['the', 'the', 7]]);
+  });
+
+  it('drops the flag for the same word pasted next to it along with an edit elsewhere', () => {
+    // One commit with both (an undo that takes back two edits), or a check landing after both.
+    const pasted = 'In the the the beginning.';
+    const tracker = trackerFor(CHECKED);
+    commit(tracker, pasted);
+    expect(tracker.placed()).toEqual([]);
+
+    const late = new RepeatedWordTracker([{ verseNumber: 1, text: pasted }]);
+    late.setHighlights([highlight()]);
+    expect(late.placed()).toEqual([]);
+  });
+
+  it('keeps the flag for text typed or deleted next to it that only shares letters with its words', () => {
+    // "true " ends like "the ", and "to " starts like it: a diff can read either as typed into a
+    // word of the pair, but only one reading keeps every word whole.
+    const typed = 'In the the true beginning';
+    const tracker = trackerFor(CHECKED);
+    commit(tracker, typed);
+    expect(underlined(tracker, typed)).toEqual([['the', 'the', 3]]);
+
+    // Checked with "true " in it, then that word deleted (a double-click and Delete).
+    const checked = trackerFor(typed, [highlight({ checkedText: typed })]);
+    commit(checked, CHECKED);
+    expect(underlined(checked, CHECKED)).toEqual([['the', 'the', 3]]);
+
+    const before = trackerFor(CHECKED);
+    commit(before, 'In to the the beginning');
+    expect(underlined(before, 'In to the the beginning')).toEqual([['the', 'the', 6]]);
+  });
+
+  it('follows a removal known exactly, even when it leaves the verse as it was checked', () => {
+    const tracker = trackerFor(CHECKED);
+    // "the " typed after the pair, one key at a time: the underline stays on the first two.
+    const typed = 'In the the the beginning';
+    commit(tracker, 'In the the tbeginning', 'In the the thbeginning', 'In the the thebeginning');
+    commit(tracker, typed);
+    expect(underlined(tracker, typed)).toEqual([['the', 'the', 3]]);
+
+    // "Remove repeated word" on that flag deletes its second word and the space before it.
+    tracker.withExpectedChange(1, typed, CHECKED, { start: 6, end: 10, inserted: 0 }, () =>
+      commit(tracker, CHECKED)
+    );
+    expect(tracker.placed()).toEqual([]);
+  });
+
   it('drops the flag when a word is joined to a word outside the pair', () => {
     const before = trackerFor(CHECKED);
     commit(before, 'Inthe the beginning');
