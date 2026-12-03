@@ -101,7 +101,7 @@ calls.
 
 ## Prerequisites
 
-Before you begin, ensure you have the following installed:
+Before you begin, ensure you have the following installed or available in your local development environment:
 
 - **Node.js**: This project requires Node.js version 26.13.x
   - We recommend using [nvm (Node Version Manager)](https://github.com/nvm-sh/nvm) to manage Node.js versions
