@@ -22,7 +22,7 @@ export const RoleBasedHomePage = () => {
   }
 
   if (isSuperAdmin(userdetail.grants)) {
-    return <Navigate to='/organizations' />;
+    return <Navigate replace to='/organizations' />;
   }
 
   const activeGrants = getActiveGrants(userdetail.grants, userdetail.lastActiveOrgId);
@@ -35,10 +35,17 @@ export const RoleBasedHomePage = () => {
 
   const activeRoleGrant = getActiveRoleGrants({ ...userdetail, activeRoleName: effectiveRole });
 
-  if (isManager(activeRoleGrant)) {
-    return <Navigate to='/projects' />;
+  const isManagerRole =
+    effectiveRole === ROLES.PROJECT_MANAGER ||
+    effectiveRole === ROLES.ORG_MANAGER ||
+    effectiveRole === ROLES.ORG_OWNER ||
+    effectiveRole === ROLES.SUPER_ADMIN ||
+    isManager(activeRoleGrant);
+
+  if (isManagerRole) {
+    return <Navigate replace to='/projects' />;
   }
-  if (isObserver(activeRoleGrant)) {
+  if (effectiveRole === ROLES.PROJECT_OBSERVER || isObserver(activeRoleGrant)) {
     return <ObserverDashboard />;
   }
   if (isOrgMemberOnly(activeGrants)) {
