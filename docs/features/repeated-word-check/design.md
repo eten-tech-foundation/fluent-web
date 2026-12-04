@@ -97,11 +97,12 @@ places the caret, so the fixes are on the right button.
 
 - A right-click on an underlined word opens the app's dropdown menu at the pointer
   (`RepeatedWordMenu`, `src/features/checks/components/`), when nothing is selected or the
-  selection is on that pair (whitespace at its edges doesn't count, so the second word selected
-  by a double-click qualifies; Firefox can hold a selection in several ranges, and every one must
-  be on the pair). Anywhere else, or with a selection reaching past the pair, the
-  event is left alone and the browser shows its own menu, Copy and Paste included; so does any
-  error while the menu opens. `RepeatedWordContextMenu` (`src/features/rte/components/`) decides,
+  selection is on one or both words of that pair (whitespace at its edges doesn't count, so the
+  second word selected by a double-click qualifies; Firefox can hold a selection in several
+  ranges, and every one must be on the pair). Anywhere else, with a selection reaching past the
+  pair, or with one of only what stands between the words (a space, a comma), which takes in
+  neither word, the event is left alone and the browser shows its own menu, Copy and Paste
+  included; so does any error while the menu opens. `RepeatedWordContextMenu` (`src/features/rte/components/`) decides,
   with `repeatedWordAt` and `selectionWithinPair`, and mounts a new menu for every opening, so
   a right-click on another flag while one is open shows it there.
 - The menu offers Remove repeated word, Ignore Here and Ignore Everywhere, the last one only when

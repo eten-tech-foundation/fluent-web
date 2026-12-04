@@ -200,6 +200,16 @@ describe('the right-click menu on a flagged word (#652)', () => {
     await waitFor(() => expect(menu()).toBeInTheDocument());
   });
 
+  it('leaves the browser menu alone for a selection of only the space between the words', async () => {
+    const { container } = renderChapter();
+    const root = await editorRoot(container);
+    const { text } = pointIn(root, 'In', 0);
+
+    selectText(text, 6, 7);
+    expect(rightClick(root, 'the beginning', 1)).toBe(true);
+    expect(menu()).not.toBeInTheDocument();
+  });
+
   it('opens on the second word selected by a double-click, its space included', async () => {
     const { container } = renderChapter();
     const root = await editorRoot(container);

@@ -30,15 +30,24 @@ const blankBetween = (fromNode: Node, fromOffset: number, toNode: Node, toOffset
   return BLANK.test(gap.toString());
 };
 
+/** Whether the range takes in at least one character of the word, not just a point at its edge. */
+const takesInPartOf = (range: Range, word: Range) =>
+  range.compareBoundaryPoints(Range.END_TO_START, word) < 0 &&
+  range.compareBoundaryPoints(Range.START_TO_END, word) > 0;
+
 /**
  * Whether the selection leaves the Fluent menu in charge (#652): nothing selected, or a selection
  * of one or both words of the pair. Whitespace at its edges doesn't count, so the second word
- * selected by a double-click, which takes the space after it on Windows, still qualifies. Firefox
- * can hold a selection in several ranges (Ctrl and drag): every one of them must stay on the pair.
+ * selected by a double-click, which takes the space after it on Windows, still qualifies. A
+ * selection of only what stands between the words, or of the whitespace beside them, takes in
+ * neither word, so it doesn't. Firefox can hold a selection in several ranges (Ctrl and drag):
+ * every one of them must stay on the pair, and one of them must take in part of a word.
  */
 export function selectionWithinPair(found: HighlightInDom, selection: Selection | null): boolean {
   if (!selection) return true;
   const { first, second } = found.words;
+  let selected = false;
+  let onAWord = false;
   for (let index = 0; index < selection.rangeCount; index++) {
     const range = selection.getRangeAt(index);
     if (range.collapsed) continue;
@@ -54,8 +63,10 @@ export function selectionWithinPair(found: HighlightInDom, selection: Selection 
       range.compareBoundaryPoints(Range.END_TO_END, second) <= 0 ||
       blankBetween(second.endContainer, second.endOffset, range.endContainer, range.endOffset);
     if (!startsInside || !endsInside) return false;
+    selected = true;
+    onAWord ||= takesInPartOf(range, first) || takesInPartOf(range, second);
   }
-  return true;
+  return !selected || onAWord;
 }
 
 /** A letter, a mark or a digit: a word runs on through any of them. */

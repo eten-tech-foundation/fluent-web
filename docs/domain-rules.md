@@ -226,8 +226,9 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   `src/features/rte/lib/verse-text-dom.test.tsx` › "keeps the single spaces between character
   markers that the saved text keeps".
 - A right-click on an underlined word opens the repeated-word menu (#652) only when nothing is
-  selected or the selection is on that pair; anywhere else the event is left alone, so the
-  browser's own menu, with Copy and Paste, still shows, as it does if the menu fails to open.
+  selected or the selection is on one or both words of that pair (a selection of only the space
+  or punctuation between them takes in neither word); anywhere else the event is left alone, so
+  the browser's own menu, with Copy and Paste, still shows, as it does if the menu fails to open.
   Remove repeated word deletes through `applyUpdate` with a local delta at offsets read off USJ
   (`usjVerseTexts`) and checked against the DOM, so it is one undo step and saves like any edit.
   It puts the caret where the word starts before the delta, and deletes nothing if the editor
@@ -242,7 +243,8 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   that differs is taken back with one undo, which stays on the redo stack. The menu closes when
   the translator scrolls the text under it, not for a scroll already running at the
   right-click. Tests: `src/features/rte/components/RepeatedWordContextMenu.test.tsx` › "leaves
-  the browser menu alone off the flagged words and for a selection past the pair", "Remove
+  the browser menu alone off the flagged words and for a selection past the pair", "leaves the
+  browser menu alone for a selection of only the space between the words", "Remove
   repeated word deletes the second word and its space in one undo step", "leaves the caret
   where the word was, so the next letter goes there" and "stays open through a scroll already
   running when it opened, and closes on a new one";

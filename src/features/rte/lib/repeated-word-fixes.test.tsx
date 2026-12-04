@@ -168,9 +168,13 @@ describe('selectionWithinPair', () => {
     document.getSelection()?.removeAllRanges();
   });
 
-  /** "In the the beginning" in the DOM, with the ranges of its two "the". */
-  function setup() {
-    const text = document.createTextNode('In the the beginning');
+  /** "In the the beginning" (or `content`) in the DOM, with the ranges of its two words. */
+  function setup(
+    content = 'In the the beginning',
+    firstWord: [number, number] = [3, 6],
+    secondWord: [number, number] = [7, 10]
+  ) {
+    const text = document.createTextNode(content);
     document.body.append(text);
     const word = (start: number, end: number) => {
       const range = document.createRange();
@@ -179,7 +183,7 @@ describe('selectionWithinPair', () => {
       return range;
     };
     const found = {
-      words: { first: word(3, 6), second: word(7, 10) },
+      words: { first: word(...firstWord), second: word(...secondWord) },
     } as unknown as HighlightInDom;
     const select = (start: number, end: number) => {
       document.getSelection()?.removeAllRanges();
@@ -213,6 +217,25 @@ describe('selectionWithinPair', () => {
     const { select } = setup();
     expect(select(7, 12)).toBe(false);
     expect(select(0, 6)).toBe(false);
+  });
+
+  it('refuses a selection of only the space between the words, or beside them: it takes in neither word', () => {
+    const { select, selectRanges } = setup();
+    expect(select(6, 7)).toBe(false);
+    expect(select(2, 3)).toBe(false);
+    expect(select(10, 11)).toBe(false);
+    expect(selectRanges([6, 7], [12, 12])).toBe(false);
+    // One letter of a word is enough, and so is a word in one range with the space in another.
+    expect(select(8, 9)).toBe(true);
+    expect(selectRanges([3, 6], [6, 7])).toBe(true);
+  });
+
+  it('refuses a selection of only the punctuation between the words', () => {
+    const { select } = setup('the, the', [0, 3], [5, 8]);
+    expect(select(3, 4)).toBe(false);
+    expect(select(3, 5)).toBe(false);
+    expect(select(0, 8)).toBe(true);
+    expect(select(3, 8)).toBe(true);
   });
 
   it('checks every range of a selection held in several, not just the first', () => {
