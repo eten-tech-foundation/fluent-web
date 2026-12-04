@@ -124,3 +124,23 @@
   font-style: italic;
   margin: 1em 0 0.4em;
 }
+
+/* Repeated-word flags (#651) are drawn beside the editor's content, never inside it, so they never
+   reach the saved text, the export or the undo history, and the pointer goes through them to the
+   words. A wavy underline at least 2px thick, in the warning colour. */
+.repeated-word-underlines {
+  pointer-events: none;
+  user-select: none;
+}
+
+.repeated-word-underlines > svg {
+  position: absolute;
+  overflow: hidden;
+}
+
+.repeated-word-underlines path {
+  fill: none;
+  stroke: var(--warning);
+  stroke-width: 2px;
+  stroke-linecap: round;
+}

@@ -7,6 +7,7 @@ import { useForwardTextDeletion } from '../hooks/useForwardTextDeletion';
 import { useHeadingEnter } from '../hooks/useHeadingEnter';
 import { useNativeRtlSelection } from '../hooks/useNativeRtlSelection';
 import { useProtectedVerseMarkers } from '../hooks/useProtectedVerseMarkers';
+import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
 import { handleEditorContextMenu, handleEditorPaste } from '../lib/editor-clipboard';
@@ -28,6 +29,7 @@ import {
 } from '../lib/verse-caret';
 
 import { HeadingValidationMessage } from './HeadingValidationMessage';
+import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
 
 import '../styles/usj-nodes.css';
 import '../styles/fonts.css';
@@ -135,6 +137,8 @@ export function PericopeEditor({
       continuedRef.current
     )
   );
+  const repeatedWords = useRepeatedWordTracking(knownVersesRef.current);
+  const trackRepeatedWords = repeatedWords.track;
   /** USJ we pushed in ourselves; the editor echoes it straight back and that is not an edit. */
   const suppressedJsonRef = useRef('');
   /** A rebuild waiting for the translator to leave this box. */
@@ -148,10 +152,11 @@ export function PericopeEditor({
       continuedRef.current = continuedParagraphOf(next, continuedParagraph);
       const usj = pericopeVersesToUsj(next, chapterNumber, bookCode, continuedParagraph);
       knownVersesRef.current = usjToPericopeVerses(usj, continuedRef.current);
+      trackRepeatedWords(knownVersesRef.current);
       suppressedJsonRef.current = JSON.stringify(usj);
       editorRef.current?.setUsj(usj);
     },
-    [bookCode, chapterNumber, continuedParagraph]
+    [bookCode, chapterNumber, continuedParagraph, trackRepeatedWords]
   );
 
   // Text the parent wrote that the editor never held: the drafting surface fills an empty verse
@@ -226,6 +231,9 @@ export function PericopeEditor({
       suppressedJsonRef.current = json;
 
       const derived = usjToPericopeVerses(usj, continuedRef.current);
+      // First, as the editor commits, ahead of the DOM observers that redraw the underlines, so
+      // they are placed for the text about to show. It never throws, so it can't hold up the save.
+      trackRepeatedWords(derived);
       const error = headingErrorIn(
         derived.map(verse => ({
           ...verse,
@@ -243,7 +251,7 @@ export function PericopeEditor({
       });
       onVersesChange(changed);
     },
-    [onVersesChange, reservedHeadingSlots]
+    [onVersesChange, reservedHeadingSlots, trackRepeatedWords]
   );
 
   // The verse is read off the DOM selection, as a click's is. Editorial reports caret moves only
@@ -323,7 +331,7 @@ export function PericopeEditor({
   return (
     <div
       ref={containerRef}
-      className='pericope-editor rte-editor'
+      className='pericope-editor rte-editor relative'
       data-testid='pericope-editor'
       onBlurCapture={handleBlur}
       onClick={handleClick}
@@ -356,6 +364,7 @@ export function PericopeEditor({
         }}
         onUsjChange={handleUsjChange}
       />
+      <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
     </div>
   );
 }
