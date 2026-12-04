@@ -119,7 +119,27 @@ export function hasGrantForProject(
   if (!projectId) return false;
   const targetId = Number(projectId);
   return activeGrants.some(g =>
-    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : g.projectId === targetId
+    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : Number(g.projectId) === targetId
+  );
+}
+
+/**
+ * Finds a grant for `projectId` belonging to an organization other than `activeOrgId`.
+ * Prefers a project-specific grant over an org-level role so the owning org is matched accurately.
+ */
+export function findCrossOrgProjectGrant(
+  grants: UserGrant[] | undefined,
+  activeOrgId: number | null | undefined,
+  projectId: number | string | null | undefined
+): UserGrant | null {
+  if (!grants || !projectId) return null;
+  const targetId = Number(projectId);
+  const otherOrgGrants = grants.filter(g => g.orgId !== activeOrgId && g.orgId != null);
+
+  return (
+    otherOrgGrants.find(g => g.projectId != null && Number(g.projectId) === targetId) ??
+    otherOrgGrants.find(g => g.projectId == null && ORG_LEVEL_ROLES.includes(g.roleName)) ??
+    null
   );
 }
 
@@ -167,7 +187,7 @@ export function isProjectManager(
   return activeGrants.some(g => {
     if (!MANAGER_ROLES.includes(g.roleName)) return false;
     if (g.projectId === null || g.projectId === undefined) return true;
-    return g.projectId === projectId || g.projectId === Number(projectId);
+    return Number(g.projectId) === Number(projectId);
   });
 }
 

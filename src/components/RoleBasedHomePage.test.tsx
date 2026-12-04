@@ -91,4 +91,40 @@ describe('RoleBasedHomePage landing (#489 regression)', () => {
 
     expect(screen.getByTestId('no-assignments')).toBeInTheDocument();
   });
+
+  it('lands a Project Observer on observer dashboard when activeRoleName is Project Observer', () => {
+    withUser({
+      activeRoleName: ROLES.PROJECT_OBSERVER,
+      lastActiveOrgId: 1,
+      grants: [grant(1, 10, ROLES.PROJECT_OBSERVER), grant(1, 10, ROLES.PROJECT_TRANSLATOR)],
+    });
+
+    render(<RoleBasedHomePage />);
+
+    expect(screen.getByTestId('observer-dashboard')).toBeInTheDocument();
+  });
+
+  it('lands a Project Translator on user dashboard when activeRoleName is Project Translator', () => {
+    withUser({
+      activeRoleName: ROLES.PROJECT_TRANSLATOR,
+      lastActiveOrgId: 1,
+      grants: [grant(1, 10, ROLES.PROJECT_OBSERVER), grant(1, 10, ROLES.PROJECT_TRANSLATOR)],
+    });
+
+    render(<RoleBasedHomePage />);
+
+    expect(screen.getByTestId('user-dashboard')).toBeInTheDocument();
+  });
+
+  it('lands a Project Manager on /projects when activeRoleName is Project Manager', () => {
+    withUser({
+      activeRoleName: ROLES.PROJECT_MANAGER,
+      lastActiveOrgId: 1,
+      grants: [grant(1, 10, ROLES.PROJECT_OBSERVER), grant(1, 10, ROLES.PROJECT_MANAGER)],
+    });
+
+    render(<RoleBasedHomePage />);
+
+    expect(screen.getByTestId('navigate')).toHaveAttribute('data-to', '/projects');
+  });
 });

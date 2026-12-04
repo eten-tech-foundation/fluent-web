@@ -1,20 +1,22 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useMatch, useNavigate } from '@tanstack/react-router';
-import { Loader } from 'lucide-react';
-import { toast } from 'sonner';
+import { Info, Loader, X } from 'lucide-react';
 
+import { CrossOrgProjectPrompt } from '@/components/CrossOrgProjectPrompt';
 import { AssistantConversationProvider } from '@/features/assistant/components/AssistantConversationProvider';
 import { useSyncGlobalAiSetting } from '@/features/bible/hooks/useSyncGlobalAiSetting';
 import { type translationLoader } from '@/features/bible/TranslationLoader';
+import { useProjectOrgAccess } from '@/hooks/useProjectOrgAccess';
 import { useRefreshUserDetail } from '@/hooks/useRefreshUserDetail';
 import {
   getActiveGrants,
   getActiveRoleGrants,
-  hasGrantForProject,
+  isManager,
   isObserver,
   ORG_LEVEL_ROLES,
 } from '@/lib/grant-utils';
+import { ChapterAssignmentStatus, getDisplayRole, ROLES } from '@/lib/types';
 import { useAppStore } from '@/store/store';
 
 import { DraftingAudioPageBoundary } from './DraftingAudioPageBoundary';
@@ -22,11 +24,70 @@ import { DraftingUI } from './DraftingUI';
 
 type LoaderData = Awaited<ReturnType<typeof translationLoader>>;
 
+interface RoleMismatchBannerProps {
+  activeRoleName: string | null | undefined;
+  editingRole: string | undefined;
+  onSwitchToEditor: () => void;
+  onDismiss: () => void;
+}
+
+const RoleMismatchBanner: React.FC<RoleMismatchBannerProps> = ({
+  activeRoleName,
+  editingRole,
+  onSwitchToEditor,
+  onDismiss,
+}) => {
+  const activeRoleLabel = activeRoleName ? getDisplayRole(activeRoleName) : 'view';
+  const roleLabel = editingRole ? getDisplayRole(editingRole) : '';
+
+  return (
+    <div
+      className='flex shrink-0 items-center justify-between border-b border-blue-200 bg-blue-50 px-6 py-2.5 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200'
+      role='alert'
+    >
+      <div className='flex min-w-0 items-center gap-2.5'>
+        <Info className='h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400' />
+        <span className='truncate'>
+          You are viewing this chapter in <strong>{activeRoleLabel} mode</strong> (read-only).
+          {editingRole && (
+            <span className='ml-1 opacity-90'>
+              To edit this chapter, switch your active role to {roleLabel}.
+            </span>
+          )}
+        </span>
+      </div>
+      <div className='ml-4 flex shrink-0 items-center gap-2.5'>
+        {editingRole && (
+          <button
+            className='cursor-pointer rounded-md bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
+            type='button'
+            onClick={onSwitchToEditor}
+          >
+            Switch to {roleLabel}
+          </button>
+        )}
+        <button
+          aria-label='Dismiss notification'
+          className='cursor-pointer rounded p-1 text-blue-700 transition-colors hover:bg-blue-200/50 dark:text-blue-300 dark:hover:bg-blue-900'
+          type='button'
+          onClick={onDismiss}
+        >
+          <X className='h-4 w-4' />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const DraftingPage: React.FC = () => {
   const userdetail = useAppStore(state => state.userdetail);
+  const setUserDetail = useAppStore(state => state.setUserDetail);
   const currentProjectItem = useAppStore(state => state.currentProjectItem);
   const setRoleChangeWarning = useAppStore(state => state.setRoleChangeWarning);
+  const isOrgSwitching = useAppStore(state => state.isOrgSwitching);
   const { refresh: refreshUserDetail } = useRefreshUserDetail();
+
+  const [showObserverBanner, setShowObserverBanner] = useState(false);
 
   useEffect(() => {
     refreshUserDetail();
@@ -64,58 +125,248 @@ const DraftingPage: React.FC = () => {
   const targetProjectId = projectItem?.projectId;
 
   const isObserverForProject = useMemo(() => {
-    if (!targetProjectId) {
-      return isObserver(activeRoleGrants);
+    // 1. If the user's active selected role is Observer, they are in Observer mode
+    if (userdetail?.activeRoleName === ROLES.PROJECT_OBSERVER) {
+      return true;
     }
 
-    // 1. Org-level managers are never restricted to observer read-only
+    // 2. Org-level managers are never restricted to observer read-only
     const isOrgManager = activeGrants.some(
       g =>
         (g.projectId === null || g.projectId === undefined) && ORG_LEVEL_ROLES.includes(g.roleName)
     );
     if (isOrgManager) return false;
 
-    // 2. Resolve grant specifically matching targetProjectId
-    const projectGrant = activeGrants.find(
-      g => g.projectId === targetProjectId || g.projectId === Number(targetProjectId)
-    );
-    if (projectGrant) {
-      return isObserver([projectGrant]);
+    // 3. If the user has an active editing role and holds a matching grant, they are not an observer
+    const activeRole = userdetail?.activeRoleName;
+    if (activeRole && activeRole !== ROLES.PROJECT_OBSERVER) {
+      const hasActiveRoleGrant = activeGrants.some(
+        g =>
+          g.roleName === activeRole &&
+          (g.projectId === null ||
+            g.projectId === undefined ||
+            g.projectId === targetProjectId ||
+            g.projectId === Number(targetProjectId))
+      );
+      if (hasActiveRoleGrant) return false;
     }
 
-    // 3. Fallback to active role
+    if (!targetProjectId) {
+      return isObserver(activeRoleGrants);
+    }
+
+    // 4. Resolve grants specifically matching targetProjectId
+    const projectGrants = activeGrants.filter(
+      g => g.projectId === targetProjectId || g.projectId === Number(targetProjectId)
+    );
+    if (projectGrants.length > 0) {
+      const hasEditingGrant = projectGrants.some(g => !isObserver([g]));
+      return !hasEditingGrant;
+    }
+
     return isObserver(activeRoleGrants);
-  }, [activeGrants, activeRoleGrants, targetProjectId]);
+  }, [activeGrants, activeRoleGrants, targetProjectId, userdetail?.activeRoleName]);
 
-  const hasProjectGrant = useMemo(() => {
-    if (!targetProjectId || !userdetail) return true;
-    return hasGrantForProject(activeGrants, targetProjectId);
-  }, [activeGrants, targetProjectId, userdetail]);
+  const { hasProjectGrant, crossOrgGrant } = useProjectOrgAccess(targetProjectId);
 
-  // Observer view or explicit /view route is ALWAYS read-only
-  const isReadOnly = !!viewMatch || isObserverForProject;
+  const isPostPeer = useMemo(() => {
+    if (!projectItem?.chapterStatus) return false;
+    const statusStr = String(projectItem.chapterStatus);
+    return (
+      statusStr !== ChapterAssignmentStatus.NOT_STARTED &&
+      statusStr !== ChapterAssignmentStatus.DRAFT &&
+      statusStr !== ChapterAssignmentStatus.PEER_CHECK &&
+      statusStr !== ChapterAssignmentStatus.COMPLETE
+    );
+  }, [projectItem?.chapterStatus]);
+
+  const editingRole = useMemo(() => {
+    if (!targetProjectId) return undefined;
+    const projectGrants = activeGrants.filter(
+      g =>
+        g.projectId === null ||
+        g.projectId === undefined ||
+        g.projectId === targetProjectId ||
+        g.projectId === Number(targetProjectId)
+    );
+    if (projectGrants.some(g => g.roleName === ROLES.PROJECT_TRANSLATOR)) {
+      return ROLES.PROJECT_TRANSLATOR;
+    }
+    // Project Managers can only edit chapters in post-peer review stages (> PEER_CHECK)
+    if (
+      isPostPeer &&
+      projectGrants.some(g => g.roleName === ROLES.PROJECT_MANAGER || isManager([g]))
+    ) {
+      const pmGrant = projectGrants.find(g => g.roleName === ROLES.PROJECT_MANAGER);
+      return pmGrant?.roleName ?? projectGrants.find(g => isManager([g]))?.roleName;
+    }
+    return undefined;
+  }, [activeGrants, targetProjectId, isPostPeer]);
+
+  const isAuthorizedActiveEditor = useMemo(() => {
+    return (
+      userdetail?.activeRoleName === ROLES.PROJECT_TRANSLATOR ||
+      (isPostPeer && userdetail?.activeRoleName === ROLES.PROJECT_MANAGER)
+    );
+  }, [userdetail?.activeRoleName, isPostPeer]);
+
+  // Observer view, explicit /view route, or non-editing role on /translation is read-only
+  const isReadOnly = !!viewMatch || isObserverForProject || !isAuthorizedActiveEditor;
 
   const navigate = useNavigate();
 
+  const translationParams = translationMatch?.params as
+    | { bookId?: string; chapterNumber?: string }
+    | undefined;
+  const viewParams = viewMatch?.params as { bookId?: string; chapterNumber?: string } | undefined;
+
+  const currentRoutePath = translationMatch
+    ? `/translation/${translationParams?.bookId ?? ''}/${translationParams?.chapterNumber ?? ''}`
+    : viewMatch
+      ? `/view/${viewParams?.bookId ?? ''}/${viewParams?.chapterNumber ?? ''}`
+      : null;
+
+  const lastHandledPathRef = useRef<string | null>(null);
+
+  const handleSwitchToEditor = useCallback(() => {
+    if (editingRole && userdetail) {
+      setUserDetail({
+        ...userdetail,
+        activeRoleName: editingRole,
+      });
+    }
+    setShowObserverBanner(false);
+    const bookId = viewParams?.bookId ?? translationParams?.bookId ?? projectItem?.bookCode ?? '';
+    const chapterNumber =
+      viewParams?.chapterNumber ??
+      translationParams?.chapterNumber ??
+      String(projectItem?.chapterNumber ?? '');
+
+    if (bookId && chapterNumber) {
+      const targetPath = `/translation/${bookId}/${chapterNumber}`;
+      lastHandledPathRef.current = targetPath;
+      void navigate({
+        to: '/translation/$bookId/$chapterNumber',
+        params: { bookId, chapterNumber },
+        search: prev => prev,
+        replace: true,
+      });
+    }
+  }, [
+    editingRole,
+    userdetail,
+    setUserDetail,
+    viewParams,
+    translationParams,
+    projectItem,
+    navigate,
+  ]);
+
+  const handleDismissBanner = useCallback(() => {
+    setShowObserverBanner(false);
+  }, []);
+
   useEffect(() => {
+    if (isOrgSwitching) return;
+
     if (targetProjectId && !hasProjectGrant) {
-      toast.error('You have been removed from this project.');
-      setRoleChangeWarning(false);
-      void navigate({ to: '/', replace: true });
       return;
     }
 
-    if (!!translationMatch && isObserverForProject) {
-      setRoleChangeWarning(true);
+    const isNewRouteArrival = lastHandledPathRef.current !== currentRoutePath;
+
+    // 1. Non-editing user (Observer, or PM on draft/peer-check stage) arrives on /translation/...:
+    // Reconcile to /view/... cleanly without leaving broken history or showing unwanted popups.
+    if (
+      isNewRouteArrival &&
+      translationMatch &&
+      (!isAuthorizedActiveEditor || isObserverForProject)
+    ) {
+      const bookId = translationParams?.bookId ?? '';
+      const chapterNumber = translationParams?.chapterNumber ?? '';
+      const targetPath = `/view/${bookId}/${chapterNumber}`;
+      lastHandledPathRef.current = targetPath;
+      setRoleChangeWarning(false);
+      if (translationParams?.bookId && translationParams.chapterNumber) {
+        void navigate({
+          to: '/view/$bookId/$chapterNumber',
+          params: {
+            bookId: translationParams.bookId,
+            chapterNumber: translationParams.chapterNumber,
+          },
+          search: prev => prev,
+          replace: true,
+        });
+      }
+      return;
+    }
+
+    // 2. Project Manager arrives on /view/... on post-peer review stages:
+    // Reconcile to /translation/... so editing is unlocked immediately.
+    // Translators visiting /view/... stay on /view/... (e.g. non-assigned chapter or history).
+    if (
+      isNewRouteArrival &&
+      viewMatch &&
+      !isObserverForProject &&
+      isPostPeer &&
+      userdetail?.activeRoleName === ROLES.PROJECT_MANAGER
+    ) {
+      const bookId = viewParams?.bookId ?? '';
+      const chapterNumber = viewParams?.chapterNumber ?? '';
+      const targetPath = `/translation/${bookId}/${chapterNumber}`;
+      lastHandledPathRef.current = targetPath;
+      setRoleChangeWarning(false);
+      if (viewParams?.bookId && viewParams.chapterNumber) {
+        void navigate({
+          to: '/translation/$bookId/$chapterNumber',
+          params: { bookId: viewParams.bookId, chapterNumber: viewParams.chapterNumber },
+          search: prev => prev,
+          replace: true,
+        });
+      }
+      return;
+    }
+
+    if (currentRoutePath) {
+      lastHandledPathRef.current = currentRoutePath;
+    }
+
+    // 3. Observer or PM (on draft/peer-check) on /view/... who also holds an editing grant:
+    // Show non-intrusive banner allowing one-click switch to editing.
+    const isReadOnlyRoleOnView =
+      isObserverForProject || (!isPostPeer && userdetail?.activeRoleName === ROLES.PROJECT_MANAGER);
+    if (viewMatch && isReadOnlyRoleOnView && editingRole) {
+      setShowObserverBanner(true);
+      setRoleChangeWarning(false);
+    } else {
+      setShowObserverBanner(false);
     }
   }, [
+    currentRoutePath,
     translationMatch,
+    viewMatch,
     isObserverForProject,
+    isAuthorizedActiveEditor,
+    userdetail?.activeRoleName,
+    isPostPeer,
+    editingRole,
     hasProjectGrant,
     targetProjectId,
     navigate,
     setRoleChangeWarning,
+    isOrgSwitching,
+    userdetail?.grants,
+    translationParams?.bookId,
+    translationParams?.chapterNumber,
+    viewParams?.bookId,
+    viewParams?.chapterNumber,
   ]);
+
+  useEffect(() => {
+    return () => {
+      setRoleChangeWarning(false);
+    };
+  }, [setRoleChangeWarning]);
 
   // Sync the user's global AI auto-enable preference to this chapter.
   // Must be called after isReadOnly is derived — the hook skips syncing for read-only views.
@@ -123,7 +374,7 @@ const DraftingPage: React.FC = () => {
     projectItem?.chapterAssignmentId,
     projectItem?.projectId,
     projectItem?.isAiEnabled,
-    isReadOnly,
+    isReadOnly || !!crossOrgGrant,
     projectItem
   );
 
@@ -136,19 +387,33 @@ const DraftingPage: React.FC = () => {
       <div className='flex h-screen items-center justify-center'>
         <Loader className='h-8 w-8 animate-spin' />
       </div>
+    ) : crossOrgGrant ? (
+      <CrossOrgProjectPrompt targetGrant={crossOrgGrant} />
     ) : (
       <DraftingAudioPageBoundary
         key={translationMatch ? 'translation' : 'view'}
         pageKey={String(projectItem.chapterAssignmentId)}
       >
-        <DraftingUI
-          key={projectItem.chapterAssignmentId}
-          projectItem={projectItem}
-          readOnly={isReadOnly}
-          sourceVerses={loaderData.sourceVerses}
-          targetVerses={loaderData.targetVerses}
-          userdetail={userdetail}
-        />
+        <div className='flex h-full flex-col overflow-hidden'>
+          {showObserverBanner && (
+            <RoleMismatchBanner
+              activeRoleName={userdetail.activeRoleName}
+              editingRole={editingRole}
+              onDismiss={handleDismissBanner}
+              onSwitchToEditor={handleSwitchToEditor}
+            />
+          )}
+          <div className='min-h-0 flex-1 overflow-hidden'>
+            <DraftingUI
+              key={projectItem.chapterAssignmentId}
+              projectItem={projectItem}
+              readOnly={isReadOnly}
+              sourceVerses={loaderData.sourceVerses}
+              targetVerses={loaderData.targetVerses}
+              userdetail={userdetail}
+            />
+          </div>
+        </div>
       </DraftingAudioPageBoundary>
     );
   return (

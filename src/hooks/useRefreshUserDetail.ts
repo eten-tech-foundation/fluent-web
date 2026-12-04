@@ -40,20 +40,14 @@ export function useRefreshUserDetail() {
         savedRole !== ROLES.ORG_MEMBER &&
         orgGrants.some(g => g.roleName === savedRole);
 
-      // If savedRole was Project Observer but the user now has an editing/functional grant (e.g. Project Translator),
-      // prefer the editing grant over keeping the user stuck as an Observer.
-      const shouldUpgradeFromObserver =
-        savedRole === ROLES.PROJECT_OBSERVER && editingGrant !== undefined;
-
-      const savedGrant =
-        isSavedRoleFunctional && !shouldUpgradeFromObserver
-          ? orgGrants.find(g => g.roleName === savedRole)
-          : undefined;
+      const savedGrant = isSavedRoleFunctional
+        ? orgGrants.find(g => g.roleName === savedRole)
+        : undefined;
 
       const activeGrant =
         savedGrant ?? functionalGrant ?? (orgGrants.length > 0 ? orgGrants[0] : undefined);
 
-      if (editingGrant !== undefined) {
+      if (activeGrant && activeGrant.roleName !== ROLES.PROJECT_OBSERVER) {
         setRoleChangeWarning(false);
       }
 
