@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { renderWithProviders, screen, within } from '@/test/render';
+import { renderWithProviders, screen, waitFor, within } from '@/test/render';
 
 import { type ResolvedFinding } from '../checks.types';
 
@@ -111,6 +111,28 @@ describe('FindingRow — active', () => {
     await user.click(screen.getByRole('button', { name: 'Ignore Everywhere' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(h.onIgnoreEverywhere).not.toHaveBeenCalled();
+  });
+
+  it('gives focus back to Ignore Everywhere when the dialog closes on Cancel or Escape', async () => {
+    const { user } = renderWithProviders(
+      <FindingRow
+        globalIgnoresAvailable
+        resolved={makeResolved()}
+        verseTextBySntId={emptySnapshot}
+        {...handlers()}
+      />
+    );
+    const button = screen.getByRole('button', { name: 'Ignore Everywhere' });
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(button).toHaveFocus());
+
+    await user.click(button);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(button).toHaveFocus());
   });
 });
 

@@ -11,7 +11,7 @@ import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
 import { PARAGRAPH_MARKER } from '../lib/block-types';
-import { handleEditorContextMenu, handleEditorPaste } from '../lib/editor-clipboard';
+import { handleEditorPaste } from '../lib/editor-clipboard';
 import { EDITABLE_EDITOR_SELECTOR } from '../lib/editor-dom';
 import { useEditorShortcuts } from '../lib/editor-shortcuts';
 import { formatHeadingLevel, removeHeading, selectionSpansBlocks } from '../lib/format-heading';
@@ -28,6 +28,10 @@ import {
   usjToPericopeVerses,
   type PericopeVerseText,
 } from '../lib/pericope-usj';
+import {
+  handleRepeatedWordContextMenu,
+  type RepeatedWordMenuOpener,
+} from '../lib/repeated-word-fixes';
 import { scopeBlockFormatToVerse } from '../lib/scoped-block-format';
 import {
   formatVerseBlock,
@@ -40,6 +44,7 @@ import { verseAtCaret } from '../lib/verse-numbers';
 import { ActiveVerseOutline } from './ActiveVerseOutline';
 import { FormatBar } from './FormatBar';
 import { HeadingValidationMessage } from './HeadingValidationMessage';
+import { RepeatedWordContextMenu } from './RepeatedWordContextMenu';
 import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
 import { SectionHeadingDialog } from './SectionHeadingDialog';
 
@@ -355,6 +360,10 @@ export function ChapterEditor({
   const handleHeadingEnter = useHeadingEnter(editorRef, readOnly);
   const handleEmptyHeadingKeys = useEmptyHeadingKeys(editorRef, readOnly);
   const verseKeys = useVerseNumberKeys(editorRef, readOnly);
+  /** The repeated-word menu's opener (#652), asked first on every right-click. */
+  const repeatedWordMenuRef = useRef<RepeatedWordMenuOpener | null>(null);
+  // Chapter View has no box to make active, so what the menu runs as code just runs.
+  const withProgrammaticFocus = useCallback(<T,>(action: () => T): T => action(), []);
 
   return (
     <>
@@ -370,7 +379,7 @@ export function ChapterEditor({
         ref={containerRef}
         className={`chapter-editor min-h-0 min-w-0 ${className}`}
         data-testid='chapter-editor'
-        onContextMenuCapture={handleEditorContextMenu}
+        onContextMenuCapture={event => handleRepeatedWordContextMenu(repeatedWordMenuRef, event)}
         onKeyDownCapture={event => {
           if (
             !handleHeadingEnter(event) &&
@@ -440,6 +449,14 @@ export function ChapterEditor({
           </div>
         </div>
       </div>
+      <RepeatedWordContextMenu
+        containerRef={containerRef}
+        editorRef={editorRef}
+        openerRef={repeatedWordMenuRef}
+        readOnly={readOnly}
+        tracker={repeatedWords.tracker}
+        withProgrammaticFocus={withProgrammaticFocus}
+      />
     </>
   );
 }

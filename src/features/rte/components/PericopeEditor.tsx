@@ -10,7 +10,7 @@ import { useProtectedVerseMarkers } from '../hooks/useProtectedVerseMarkers';
 import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
-import { handleEditorContextMenu, handleEditorPaste } from '../lib/editor-clipboard';
+import { handleEditorPaste } from '../lib/editor-clipboard';
 import { EDITABLE_EDITOR_SELECTOR } from '../lib/editor-dom';
 import { useEditorShortcuts } from '../lib/editor-shortcuts';
 import { headingErrorIn, type HeadingError } from '../lib/heading-markers';
@@ -22,6 +22,10 @@ import {
   type PericopeVerseText,
 } from '../lib/pericope-usj';
 import {
+  handleRepeatedWordContextMenu,
+  type RepeatedWordMenuOpener,
+} from '../lib/repeated-word-fixes';
+import {
   placeCaretAtVerseEnd,
   verseAtCaret,
   verseAtSelectionAnchor,
@@ -29,6 +33,7 @@ import {
 } from '../lib/verse-caret';
 
 import { HeadingValidationMessage } from './HeadingValidationMessage';
+import { RepeatedWordContextMenu } from './RepeatedWordContextMenu';
 import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
 
 import '../styles/usj-nodes.css';
@@ -183,28 +188,49 @@ export function PericopeEditor({
     loadIntoEditor(verses);
   }, [contentKey, loadIntoEditor, verses]);
 
+  /** True while the repeated-word menu or its dialog is open over this box (#652). */
+  const menuOpenRef = useRef(false);
+
   // The pericope before changed the paragraph it leaves open (its last two lines joined into a
   // Poetry line, say) while this one stayed open. A first verse that continues that paragraph
   // follows it, as Chapter View shows it, and its next save is read against it. A rebuild resets
   // the caret and the undo history, so if a row update from outside lands while the translator is
-  // in this box, it waits until they leave it; edits meanwhile are read the way the box was built.
+  // in this box, or has the repeated-word menu open over it, it waits until they leave it; edits
+  // meanwhile are read the way the box was built.
   useEffect(() => {
     if (contentKey !== loadedKeyRef.current || continuedParagraph === loadedOpenRef.current) return;
     loadedOpenRef.current = continuedParagraph;
     if (continuedRef.current === undefined) return;
-    if (containerRef.current?.contains(document.activeElement)) pendingRebuildRef.current = true;
+    const inUse = menuOpenRef.current || containerRef.current?.contains(document.activeElement);
+    if (inUse) pendingRebuildRef.current = true;
     else loadIntoEditor(knownVersesRef.current);
   }, [contentKey, continuedParagraph, loadIntoEditor]);
 
-  const handleBlur = useCallback(() => {
-    if (!pendingRebuildRef.current) return;
+  const rebuildIfLeft = useCallback(() => {
     // Let focus settle: a move within the box, or the window losing focus, isn't leaving it.
     setTimeout(() => {
-      if (!pendingRebuildRef.current || containerRef.current?.contains(document.activeElement))
+      if (
+        !pendingRebuildRef.current ||
+        menuOpenRef.current ||
+        containerRef.current?.contains(document.activeElement)
+      )
         return;
       loadIntoEditor(knownVersesRef.current);
     });
   }, [loadIntoEditor]);
+
+  // Focus moving into the repeated-word menu isn't leaving the box: the rebuild waits until the
+  // menu has closed and focus has gone somewhere else.
+  const handleBlur = useCallback(() => {
+    if (pendingRebuildRef.current && !menuOpenRef.current) rebuildIfLeft();
+  }, [rebuildIfLeft]);
+  const handleMenuOpenChange = useCallback(
+    (open: boolean) => {
+      menuOpenRef.current = open;
+      if (!open && pendingRebuildRef.current) rebuildIfLeft();
+    },
+    [rebuildIfLeft]
+  );
 
   // A request already there when this editor mounted was for an earlier one, e.g. before a view
   // switch. Every editor gets the request; the one holding the verse takes the caret.
@@ -223,6 +249,19 @@ export function PericopeEditor({
       takingCaretRef.current = false;
     }
   }, [caretRequest, readOnly]);
+
+  // What the repeated-word menu runs may focus the editor: giving focus back, and Remove, during
+  // which the editor focuses itself to show the caret it moved. That focus is code's, not the
+  // translator's, so the box doesn't become the active one and the page doesn't scroll, as when
+  // the browser's own menu closes.
+  const withProgrammaticFocus = useCallback(<T,>(action: () => T): T => {
+    takingCaretRef.current = true;
+    try {
+      return action();
+    } finally {
+      takingCaretRef.current = false;
+    }
+  }, []);
 
   const handleUsjChange = useCallback(
     (usj: Usj) => {
@@ -327,44 +366,57 @@ export function PericopeEditor({
   const handleHeadingEnter = useHeadingEnter(editorRef, readOnly);
   const handleEmptyHeadingKeys = useEmptyHeadingKeys(editorRef, readOnly);
   const verseKeys = useVerseNumberKeys(editorRef, readOnly);
+  /** The repeated-word menu's opener (#652), asked first on every right-click. */
+  const repeatedWordMenuRef = useRef<RepeatedWordMenuOpener | null>(null);
 
   return (
-    <div
-      ref={containerRef}
-      className='pericope-editor rte-editor relative'
-      data-testid='pericope-editor'
-      onBlurCapture={handleBlur}
-      onClick={handleClick}
-      onContextMenuCapture={handleEditorContextMenu}
-      onFocus={handleFocus}
-      onKeyDownCapture={event => {
-        if (
-          !handleHeadingEnter(event) &&
-          !handleEmptyHeadingKeys(event) &&
-          !verseKeys.handleKeyDown(event)
-        )
-          handleEditorKeys(event);
-      }}
-      onPasteCapture={event => {
-        if (!verseKeys.handlePaste(event)) handleEditorPaste(event);
-      }}
-      onPointerDownCapture={handlePointerDown}
-    >
-      <HeadingValidationMessage error={headingError} />
-      <Editorial
-        ref={editorRef}
-        defaultUsj={pericopeVersesToUsj(verses, chapterNumber, bookCode, continuedParagraph)}
-        options={{
-          isReadonly: readOnly,
-          // The drafting page supplies its own controls; the built-in toolbar would repeat once
-          // per pericope box.
-          hasExternalUI: true,
-          hasSpellCheck: false,
-          textDirection: 'auto',
+    <>
+      <div
+        ref={containerRef}
+        className='pericope-editor rte-editor relative'
+        data-testid='pericope-editor'
+        onBlurCapture={handleBlur}
+        onClick={handleClick}
+        onContextMenuCapture={event => handleRepeatedWordContextMenu(repeatedWordMenuRef, event)}
+        onFocus={handleFocus}
+        onKeyDownCapture={event => {
+          if (
+            !handleHeadingEnter(event) &&
+            !handleEmptyHeadingKeys(event) &&
+            !verseKeys.handleKeyDown(event)
+          )
+            handleEditorKeys(event);
         }}
-        onUsjChange={handleUsjChange}
+        onPasteCapture={event => {
+          if (!verseKeys.handlePaste(event)) handleEditorPaste(event);
+        }}
+        onPointerDownCapture={handlePointerDown}
+      >
+        <HeadingValidationMessage error={headingError} />
+        <Editorial
+          ref={editorRef}
+          defaultUsj={pericopeVersesToUsj(verses, chapterNumber, bookCode, continuedParagraph)}
+          options={{
+            isReadonly: readOnly,
+            // The drafting page supplies its own controls; the built-in toolbar would repeat once
+            // per pericope box.
+            hasExternalUI: true,
+            hasSpellCheck: false,
+            textDirection: 'auto',
+          }}
+          onUsjChange={handleUsjChange}
+        />
+        <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
+      </div>
+      <RepeatedWordContextMenu
+        containerRef={containerRef}
+        editorRef={editorRef}
+        openerRef={repeatedWordMenuRef}
+        readOnly={readOnly}
+        tracker={repeatedWords.tracker}
+        withProgrammaticFocus={withProgrammaticFocus}
+        onOpenChange={handleMenuOpenChange}
       />
-      <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
-    </div>
+    </>
   );
 }

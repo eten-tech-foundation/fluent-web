@@ -549,9 +549,27 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     projectItem.bookCode,
     projectItem.chapterNumber
   );
+  // Their right-click menu offers the panel's own fixes (#652).
   const repeatedWords = useMemo<RepeatedWordsContextValue>(
-    () => (checksEnabled && !readOnly ? { highlights: repeatedWordHighlights } : NO_REPEATED_WORDS),
-    [checksEnabled, readOnly, repeatedWordHighlights]
+    () =>
+      checksEnabled && !readOnly
+        ? {
+            highlights: repeatedWordHighlights,
+            actions: {
+              ignoreHere,
+              ignoreEverywhere,
+              canIgnoreEverywhere: globalIgnoresAvailable,
+            },
+          }
+        : NO_REPEATED_WORDS,
+    [
+      checksEnabled,
+      readOnly,
+      repeatedWordHighlights,
+      ignoreHere,
+      ignoreEverywhere,
+      globalIgnoresAvailable,
+    ]
   );
 
   // Active-finding count drives both notification dots; computed once here and
