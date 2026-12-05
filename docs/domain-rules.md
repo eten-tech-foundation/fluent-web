@@ -414,6 +414,21 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `src/features/bible/components/DraftingUI.test.tsx` › "preserves a title being typed while a
   suggestion is in flight" and "does not accept later human text after clearing an AI-filled
   verse".
+- A request that gets no answer says why in words, never with the browser's own text ("Failed to
+  fetch" in Chromium, "NetworkError when attempting to fetch resource." in Firefox).
+  `fetchOrNetworkError` in `src/lib/api-utils.ts` turns that failure into a `NetworkError`, and
+  `networkErrorKey` picks the message: `errorNoInternet` while the browser is offline
+  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone and the book metadata
+  dialog use them (#542). React Query holds a request while the browser is offline, so the export
+  and the metadata saves set `networkMode: 'always'`: they go out anyway and fail at once with that
+  message, and a failed save keeps the edit in its field. The book list keeps the default: offline
+  it shows `errorNoInternet` instead of saying there are no books, and it loads once the connection
+  is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser is offline
+  (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there is no
+  internet when it fails offline, instead of waiting or the browser error";
+  `src/features/projects/components/EditBookMetadataDialog.test.tsx` › "says there is no internet
+  when a save fails offline, and keeps the edit (#542)" and "says there is no internet rather than
+  no books when it opens offline, and lists them once back (#542)".
 
 ## Feature flags
 

@@ -1,15 +1,16 @@
 import { type ReactNode, useState } from 'react';
 
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   type BookDetails,
   useBookDetails,
   useUpdateBookDetails,
 } from '@/features/projects/hooks/useBookDetails';
+import { NetworkError } from '@/lib/api-utils';
 import { config } from '@/lib/config';
 import { server } from '@/test/msw/server';
 import { createTestQueryClient } from '@/test/render';
@@ -31,6 +32,8 @@ const genesis: BookDetails = {
 };
 
 const listUrl = `${config.api.url}/project-units/7/book-details`;
+
+afterEach(() => onlineManager.setOnline(true));
 
 describe('useBookDetails', () => {
   it('fetches the book details of a project unit', async () => {
@@ -57,6 +60,26 @@ describe('useBookDetails', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe('Project not found');
+  });
+
+  it('fails with a NetworkError when the request gets no answer (#542)', async () => {
+    server.use(http.get(listUrl, () => HttpResponse.error()));
+
+    const { result } = renderHook(() => useBookDetails(7), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBeInstanceOf(NetworkError);
+  });
+
+  it('holds the request while offline and loads the books once the connection is back (#542)', async () => {
+    server.use(http.get(listUrl, () => HttpResponse.json([genesis])));
+    onlineManager.setOnline(false);
+
+    const { result } = renderHook(() => useBookDetails(7), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    onlineManager.setOnline(true);
+    await waitFor(() => expect(result.current.data).toEqual([genesis]));
   });
 });
 
@@ -108,5 +131,16 @@ describe('useUpdateBookDetails', () => {
     await expect(
       result.current.mutateAsync({ projectUnitId: 7, bookId: 1, fields: { tocLongName: 'a|b' } })
     ).rejects.toThrow('no pipes');
+  });
+
+  it('sends a save even while offline, so it fails at once instead of waiting (#542)', async () => {
+    server.use(http.patch(`${listUrl}/1`, () => HttpResponse.error()));
+    onlineManager.setOnline(false);
+
+    const { result } = renderHook(() => useUpdateBookDetails(), { wrapper: Wrapper });
+
+    await expect(
+      result.current.mutateAsync({ projectUnitId: 7, bookId: 1, fields: { tocLongName: 'Gen' } })
+    ).rejects.toBeInstanceOf(NetworkError);
   });
 });
