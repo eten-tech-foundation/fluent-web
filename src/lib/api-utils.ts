@@ -27,6 +27,16 @@ export class NetworkError extends Error {
   }
 }
 
+/**
+ * The translation key for a request that got no answer (#542). With the browser offline it is the
+ * user's connection; otherwise the server could not be reached. Either beats the browser's own
+ * text, such as "Failed to fetch".
+ */
+export const networkErrorKey = (): 'errorNoInternet' | 'errorServerUnreachable' =>
+  typeof navigator !== 'undefined' && !navigator.onLine
+    ? 'errorNoInternet'
+    : 'errorServerUnreachable';
+
 /** `fetch`, except that a request which never got an answer rejects with a NetworkError. */
 export const fetchOrNetworkError = async (
   input: RequestInfo | URL,

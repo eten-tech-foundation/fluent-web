@@ -1,14 +1,15 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EditBookMetadataDialog } from '@/features/projects/components/EditBookMetadataDialog';
 import { type BookDetails } from '@/features/projects/hooks/useBookDetails';
 import { config } from '@/lib/config';
 import { server } from '@/test/msw/server';
 import {
+  act,
   createTestQueryClient,
   fireEvent,
   render,
@@ -112,6 +113,20 @@ describe('EditBookMetadataDialog', () => {
     scrollIntoView.mockClear();
     scrollBy.mockClear();
   });
+
+  // The browser and React Query both lose the connection, as on a real disconnect (#542).
+  let restoreOnLine = () => {};
+  const goOffline = () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    restoreOnLine = () => onLine.mockRestore();
+    onlineManager.setOnline(false);
+  };
+  const comeBackOnline = () => {
+    restoreOnLine();
+    restoreOnLine = () => {};
+    onlineManager.setOnline(true);
+  };
+  afterEach(() => act(comeBackOnline));
 
   it('is titled Edit Book Metadata, with its description under the book keys (#542)', async () => {
     mockApi();
@@ -363,6 +378,59 @@ describe('EditBookMetadataDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('must not contain pipes');
     unmount();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('must not contain pipes'));
+  });
+
+  it('says there is no internet when a save fails offline, and keeps the edit (#542)', async () => {
+    mockApi();
+    server.use(http.patch(`${listUrl}/:bookId`, () => HttpResponse.error()));
+    const { user, unmount } = renderDialog();
+
+    await user.click(await bookTrigger('Genesis'));
+    const field = screen.getByPlaceholderText('bookLongNamePlaceholder');
+    goOffline();
+    await user.type(field, 'Genesis');
+    await user.tab();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('errorNoInternet');
+    expect(field).toHaveValue('Genesis');
+    // Closed with the edit still unsaved, the toast says the same.
+    unmount();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('errorNoInternet'));
+  });
+
+  it('says the server is out of reach when a save gets no answer while online (#542)', async () => {
+    mockApi();
+    server.use(http.patch(`${listUrl}/:bookId`, () => HttpResponse.error()));
+    const { user, unmount } = renderDialog();
+
+    await user.click(await bookTrigger('Genesis'));
+    await user.type(screen.getByPlaceholderText('bookLongNamePlaceholder'), 'Genesis');
+    await user.tab();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('errorServerUnreachable');
+    unmount();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('errorServerUnreachable'));
+  });
+
+  it('says there is no internet rather than no books when it opens offline, and lists them once back (#542)', async () => {
+    mockApi();
+    goOffline();
+    renderDialog();
+
+    expect(await screen.findByText('errorNoInternet')).toBeInTheDocument();
+    expect(screen.queryByText('noBooksInProject')).not.toBeInTheDocument();
+
+    act(comeBackOnline);
+
+    expect(await bookTrigger('Genesis')).toBeInTheDocument();
+    expect(screen.queryByText('errorNoInternet')).not.toBeInTheDocument();
+  });
+
+  it('says the server is out of reach when the book list gets no answer (#542)', async () => {
+    server.use(http.get(listUrl, () => HttpResponse.error()));
+    renderDialog();
+
+    expect(await screen.findByText('errorServerUnreachable')).toBeInTheDocument();
   });
 
   it('waits for an in-flight save before sending the next one for the same field', async () => {
