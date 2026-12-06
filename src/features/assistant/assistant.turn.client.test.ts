@@ -74,13 +74,25 @@ describe('bounded signed turn delivery', () => {
     ]);
     expect(receiptFixture.prefixToken.length).toBeLessThan(TURN_LIMITS.receiptChars);
   });
+  it('accepts fresh context metadata and unsigned private output without restoring proof', async () => {
+    const privateFrames = events.map(event => ({
+      ...event,
+      ...('receipt' in event ? { receipt: undefined } : {}),
+      ...('contextReceipt' in event ? { contextReceipt: 'fresh' } : {}),
+    }));
+    const updates = await run(privateFrames);
+    expect(updates[0]).toMatchObject({ type: 'turn_started', contextReceipt: 'fresh' });
+    expect(updates.at(-1)).toMatchObject({
+      type: 'prefix',
+      prefix: { complete: true, receipt: undefined },
+    });
+  });
   it.each([
     ['missing start', events.slice(1)],
     ['duplicate start', [events[0], ...events]],
     ['wrong turn', [events[0], { ...events[1], turnId: 'other' }, events[2]]],
     ['wrong attempt', [events[0], { ...events[1], attemptId: 'other' }, events[2]]],
     ['wrong operation', [events[0], { ...events[1], operationId: 'other' }, events[2]]],
-    ['wrong context', [{ ...events[0], contextReceipt: 'other' }, ...events.slice(1)]],
     ['sequence gap', [events[0], { ...events[1], sequence: 2 }, events[2]]],
     ['bad terminal sequence', [events[0], events[1], { ...events[2], sequence: 2 }]],
     ['replacement terminal', [events[0], events[1], { ...events[2], markdown: 'Replacement' }]],

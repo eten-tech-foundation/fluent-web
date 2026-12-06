@@ -56,7 +56,7 @@ export interface PassageBriefingData {
   outputLanguage: string;
   /** True only when Fluent API explicitly reports a completed backend cache hit. */
   cacheHit: boolean;
-  integrity?: { contextReceipt: string; operationId: string; prefix: AssistantPrefix };
+  integrity?: { contextReceipt?: string; operationId: string; prefix: AssistantPrefix };
   continuationUnavailable?: 'temporarily_unavailable' | 'context_too_large';
 }
 

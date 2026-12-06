@@ -201,6 +201,25 @@ describe('conversation controls with the real workspace owner', () => {
     expect(test.deliveries).toHaveLength(0);
     expect(input()).toHaveValue('Unsent draft');
   });
+  it.each(['', ' \n '])(
+    'ignores blank Enter without disturbing suggestion failure recovery (%j)',
+    async text => {
+      mount();
+      fireEvent.click(screen.getByRole('button', { name: 'Suggested question?' }));
+      write(text);
+      const submit = vi.spyOn(test.owner!, 'submit');
+      enter();
+      expect(submit).not.toHaveBeenCalled();
+      expect(test.deliveries).toHaveLength(1);
+      expect(test.deliveries[0].signal.aborted).toBe(false);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // Capture current composer revision: ignored Enter must not change it again.
+      await act(async () =>
+        test.deliveries[0].reject(new AssistantBriefingError('network_error', true))
+      );
+      expect(input()).toHaveValue(text || '  Suggested question?  ');
+    }
+  );
   it('preserves composer edits made after a suggested question starts and then fails', async () => {
     mount();
     write('Earlier draft');

@@ -245,16 +245,16 @@ describe('drafting conversation lifecycle', () => {
     owner.submit('Macro?', 'suggested_question');
     expect(transport.mock.calls[0][1].dont_cache).toBe(false);
   });
-  it('opts new suggestions into cache after completed typed and suggested turns', () => {
+  it('keeps later suggestions private after typed ancestry', () => {
     const { owner, transport, deliveries } = setup();
     owner.submit('Typed question', 'typed');
     expect(transport.mock.calls[0][1].dont_cache).toBe(true);
     delta(deliveries[0], 'Typed answer', true);
     owner.submit('Next suggestion', 'suggested_question');
-    expect(transport.mock.calls[1][1].dont_cache).toBe(false);
+    expect(transport.mock.calls[1][1].dont_cache).toBe(true);
     delta(deliveries[1], 'Suggested answer', true);
     owner.submit('Another suggestion', 'suggested_question');
-    expect(transport.mock.calls[2][1].dont_cache).toBe(false);
+    expect(transport.mock.calls[2][1].dont_cache).toBe(true);
     expect(transport.mock.calls[2][1].turns).toHaveLength(2);
   });
   it('does not interrupt admitted work or clear a draft when a later submission fails admission', () => {

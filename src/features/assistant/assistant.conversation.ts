@@ -254,9 +254,18 @@ export class AssistantConversation {
       briefing: briefing.integrity.prefix,
       turns,
       submission: { kind: retry ? 'retry' : 'new', turnId, attemptId, input },
-      // Each new suggestion opts into sharing, regardless of earlier typing or turn depth.
-      // Typed submissions and retries may reuse completed artifacts but never create shared work.
-      dont_cache: retry || origin !== 'suggested_question',
+      // The browser vetoes sharing after any private/typed ancestry. The API deliberately
+      // trusts false for the current input only when every supplied clean prefix authenticates.
+      // A completed private cache hit has no receipt and cannot restore this chain.
+      dont_cache:
+        retry ||
+        origin !== 'suggested_question' ||
+        !briefing.integrity.prefix.receipt ||
+        snapshot.turns.some(
+          turn =>
+            turn.input.origin !== 'suggested_question' ||
+            turn.attempts.some(attempt => !attempt.prefix?.receipt)
+        ),
     };
     if (!assistantTurnRequestSchema.safeParse(request).success)
       return reject(new AssistantBriefingError('context_too_large', false));

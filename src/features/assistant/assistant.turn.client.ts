@@ -100,7 +100,7 @@ export async function streamAssistantTurn(
       )
         throw malformedStream();
       if (event.type === 'turn_started') {
-        if (operationId || event.contextReceipt !== request.contextReceipt) throw malformedStream();
+        if (operationId) throw malformedStream();
         operationId = event.operationId;
         const ids = new Set(request.turns.map(turn => turn.turnId));
         const reported = [...event.projection.omittedTurnIds, ...event.projection.emptyTurnIds];

@@ -282,7 +282,7 @@ export function AssistantConversationView({
               )
                 return;
               event.preventDefault();
-              if (!event.repeat && available)
+              if (!event.repeat && available && owner.getSnapshot().draft.trim())
                 submit(owner.getSnapshot().draft, 'typed', event.nativeEvent);
             }}
           />
