@@ -95,4 +95,6 @@ jobs:
       environment: production
       vite_environment: production
       app_version: ${{ inputs.tag }}
+      rte_pericope: true
+      usfm_import: true
     secrets: inherit

@@ -16,19 +16,19 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z.string().url({
     message: 'BETTER_AUTH_URL must be a valid URL',
   }),
-  // Rich text editing in the pericope view (#314). Off by default: paragraph breaks the editor
-  // lets translators author cannot be persisted yet (fluent-api#263). The preprocess reads an
-  // empty value as unset, which this key needs and the other optional one does not: `z.enum`
-  // rejects `''` and would fail startup over a flag left blank, while an optional string simply
-  // takes it. An unset flag must never block the app from booting.
+  // Rich text editing in the pericope view (#314). Off unless the build sets it: deployed builds
+  // take it from the `rte_pericope` input in deploy.yml, which every deploy turns on. The
+  // preprocess reads an empty value as unset, which this key needs and the other optional one
+  // does not: `z.enum` rejects `''` and would fail startup over a flag left blank, while an
+  // optional string simply takes it. An unset flag must never block the app from booting.
   RTE_PERICOPE: z.preprocess(
     value => (value === '' ? undefined : value),
     z.enum(['true', 'false']).optional()
   ),
   // The USFM import tab on project creation (#418, #419). Off unless the build sets it:
-  // deployed builds take it from the `usfm_import` input in deploy.yml, which only the
-  // development deploy turns on. Same preprocess as RTE_PERICOPE — a blank value has to
-  // read as unset rather than stop the app booting.
+  // deployed builds take it from the `usfm_import` input in deploy.yml, which every deploy
+  // turns on. Same preprocess as RTE_PERICOPE — a blank value has to read as unset rather than
+  // stop the app booting.
   USFM_IMPORT: z.preprocess(
     value => (value === '' ? undefined : value),
     z.enum(['true', 'false']).optional()
