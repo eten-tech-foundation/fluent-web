@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { fetchOrNetworkError } from '@/lib/api-utils';
 import { config } from '@/lib/config';
 
 export interface BookDetails {
@@ -44,11 +45,14 @@ const readErrorMessage = async (response: Response, fallback: string): Promise<s
 };
 
 const fetchBookDetails = async (projectUnitId: number): Promise<BookDetails[]> => {
-  const response = await fetch(`${config.api.url}/project-units/${projectUnitId}/book-details`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-  });
+  const response = await fetchOrNetworkError(
+    `${config.api.url}/project-units/${projectUnitId}/book-details`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, 'Failed to load book details'));
   }
@@ -60,7 +64,7 @@ const patchBookDetails = async ({
   bookId,
   fields,
 }: UpdateBookDetailsVariables): Promise<BookDetails> => {
-  const response = await fetch(
+  const response = await fetchOrNetworkError(
     `${config.api.url}/project-units/${projectUnitId}/book-details/${bookId}`,
     {
       method: 'PATCH',
@@ -91,6 +95,10 @@ export const useUpdateBookDetails = () => {
 
   return useMutation<BookDetails, Error, UpdateBookDetailsVariables>({
     mutationFn: patchBookDetails,
+    // Offline, React Query would hold the save until the connection came back, with no word to
+    // the user. Sent now, it fails at once with a NetworkError: the dialog says there is no
+    // internet and keeps the edit in its field (#542).
+    networkMode: 'always',
     onSuccess: (updated, { projectUnitId }) => {
       queryClient.setQueryData<BookDetails[]>(bookDetailsQueryKey(projectUnitId), previous =>
         previous?.map(book => (book.bookId === updated.bookId ? updated : book))
