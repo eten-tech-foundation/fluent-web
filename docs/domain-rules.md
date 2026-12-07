@@ -437,3 +437,15 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `config.features` in `src/lib/config.ts`. Vite inlines them, so each deploy is its own build
   (`.github/workflows/deploy.yml`). Tests pin them off in `vite.config.ts`, and a suite that needs
   one turns it on through `config.features`, not through the env.
+
+## Focus
+
+- When a dialog closes, Radix gives focus back to the dialog's own `DialogTrigger`. A dialog that
+  opens from code (a URL param or component state) has no trigger, so its `onCloseAutoFocus` has to
+  say where focus goes, or it falls to the page. The three dialogs of the milestone ⋮ menu (Edit
+  Book Metadata, Manage Books, Export Milestone) put it back on the ⋮ button (`focusMenuButton` in
+  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Tests:
+  `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
+  button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
+  Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
+  ?modal=export link closes".
