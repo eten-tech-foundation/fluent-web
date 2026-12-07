@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 
+import { fetchOrNetworkError } from '@/lib/api-utils';
 import { config } from '@/lib/config';
 
 interface ExportUsfmPayload {
@@ -25,12 +26,15 @@ const parseExportError = async (response: Response): Promise<string> => {
 const exportUsfmRequest = async (payload: ExportUsfmPayload): Promise<Blob> => {
   const { projectUnitId, bookIds } = payload;
 
-  const response = await fetch(`${config.api.url}/project-units/${projectUnitId}/usfm`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookIds }),
-  });
+  const response = await fetchOrNetworkError(
+    `${config.api.url}/project-units/${projectUnitId}/usfm`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds }),
+    }
+  );
 
   if (!response.ok) throw new Error(await parseExportError(response));
 
@@ -40,5 +44,9 @@ const exportUsfmRequest = async (payload: ExportUsfmPayload): Promise<Blob> => {
 export const useExportUsfm = () => {
   return useMutation({
     mutationFn: exportUsfmRequest,
+    // Offline, React Query would hold the export until the connection came back, and the dialog
+    // would sit on "Exporting..." with no word of why. Sent now, it fails at once with a
+    // NetworkError, and the dialog says there is no internet (#542).
+    networkMode: 'always',
   });
 };

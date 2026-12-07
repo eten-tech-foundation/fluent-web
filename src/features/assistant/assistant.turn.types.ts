@@ -10,14 +10,17 @@ export const TURN_LIMITS = {
   attemptsPerTurn: 4,
   inputChars: 4_000,
   inputBytes: 16_000,
-  outputChars: 15_000,
-  outputBytes: 60_000,
+  // Match the API configuration maxima; deployments may choose lower emergency limits.
+  outputBytes: 32 * 1024 * 1024,
+  retainedBytes: 256 * 1024 * 1024,
   receiptChars: 4_096,
   sourceBytes: 32_000,
   messageBytes: 48_000,
   historyFieldChars: 16_000,
   historyBytes: 524_288,
-  frameBytes: 1_048_576,
+  responseBytes: 1_048_576,
+  // Complete emitted SSE frame: worst-case JSON expansion plus bounded metadata/envelope.
+  frameBytes: 6 * 32 * 1024 * 1024 + 1_048_576,
   connectMs: 10_000,
   idleMs: 45_000,
   totalMs: 180_000,
@@ -40,7 +43,9 @@ const receipt = z
   .min(1)
   .max(TURN_LIMITS.receiptChars)
   .regex(/^[\w.-]+$/);
-const markdown = text(TURN_LIMITS.outputChars, TURN_LIMITS.outputBytes);
+const markdown = z
+  .string()
+  .refine(value => new TextEncoder().encode(value).byteLength <= TURN_LIMITS.outputBytes);
 const input = z
   .object({
     text: text(TURN_LIMITS.inputChars, TURN_LIMITS.inputBytes).refine(
@@ -49,7 +54,9 @@ const input = z
     origin: z.enum(['typed', 'suggested_question']),
   })
   .strict();
-const prefix = z.object({ markdown, sequence: integer, complete: z.boolean(), receipt }).strict();
+const prefix = z
+  .object({ markdown, sequence: integer, complete: z.boolean(), receipt: receipt.optional() })
+  .strict();
 const attempt = z
   .object({
     attemptId: id,
@@ -85,7 +92,7 @@ export const assistantTurnRequestSchema = z
     activeVerse: integer.min(1),
     outputLanguage: z.string().min(1).max(20),
     grounding: z.enum(['configured', 'output_language', 'english']),
-    contextReceipt: receipt,
+    contextReceipt: receipt.optional(),
     briefing: prefix,
     turns: z.array(turn).max(TURN_LIMITS.turns),
     submission: z
@@ -146,7 +153,7 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
       ...eventBinding,
       type: z.literal('turn_started'),
       outputContractVersion: z.string().min(1).max(64).optional(),
-      contextReceipt: receipt,
+      contextReceipt: receipt.optional(),
       projection: omissions,
     })
     .strict(),
@@ -156,11 +163,25 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
       type: z.literal('turn_delta'),
       delta: markdown,
       sequence: integer,
-      receipt,
+      receipt: receipt.optional(),
     })
     .strict(),
   z
-    .object({ ...eventBinding, type: z.literal('turn_complete'), sequence: integer, receipt })
+    .object({
+      ...eventBinding,
+      type: z.literal('turn_replace'),
+      markdown,
+      sequence: integer,
+      receipt: receipt.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ...eventBinding,
+      type: z.literal('turn_complete'),
+      sequence: integer,
+      receipt: receipt.optional(),
+    })
     .strict(),
   z
     .object({
@@ -171,6 +192,7 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
         'invalid_configuration',
         'unsupported_language',
         'context_too_large',
+        'response_safety_limit',
         'rate_limited',
         'generation_busy',
         'timed_out',
@@ -190,9 +212,12 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
 export const briefingIntegrityMetadataSchema = z
   .object({
     protocol: z.literal(TURN_PROTOCOL),
-    contextReceipt: receipt,
+    contextReceipt: receipt.optional(),
     operationId: id,
-    prefix: z.object({ sequence: integer, complete: z.boolean(), receipt }).strict().optional(),
+    prefix: z
+      .object({ sequence: integer, complete: z.boolean(), receipt: receipt.optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -31,6 +31,7 @@ import {
   useBookDetails,
   useUpdateBookDetails,
 } from '@/features/projects/hooks/useBookDetails';
+import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 import { Logger } from '@/lib/services/logger';
 
 interface EditBookMetadataDialogProps {
@@ -95,8 +96,16 @@ const BookMetadataSession: React.FC<EditBookMetadataDialogProps> = ({
   onCloseAutoFocus,
 }) => {
   const { t } = useTranslation();
-  const { data: books, isLoading, error } = useBookDetails(projectUnitId, isOpen);
+  const { data: books, isLoading, isPaused, error } = useBookDetails(projectUnitId, isOpen);
   const updateBookDetails = useUpdateBookDetails();
+
+  /** A request that got no answer says why in words, not the browser's "Failed to fetch" (#542). */
+  const errorText = (err: unknown, fallback: string): string =>
+    err instanceof NetworkError
+      ? t(networkErrorKey())
+      : err instanceof Error
+        ? err.message
+        : fallback;
 
   const [drafts, setDrafts] = useState<Drafts>({});
   const [openBooks, setOpenBooks] = useState<string[]>([]);
@@ -192,7 +201,7 @@ const BookMetadataSession: React.FC<EditBookMetadataDialogProps> = ({
         settleDrafts(book.bookId, patch);
         if (isOpenRef.current) setSaveError(null);
       } catch (err) {
-        const message = err instanceof Error ? err.message : t('bookDetailsSaveFailed');
+        const message = errorText(err, t('bookDetailsSaveFailed'));
         // While the dialog is up the message belongs next to the fields. Once it is gone a
         // toast is the only way to tell the user their edit did not land.
         if (isOpenRef.current) setSaveError(message);
@@ -288,9 +297,15 @@ const BookMetadataSession: React.FC<EditBookMetadataDialogProps> = ({
               <Loader2 className='h-5 w-5 animate-spin text-gray-500' />
               <span className='text-gray-500'>{t('loadingBooks')}</span>
             </div>
+          ) : isPaused && !books ? (
+            // Offline, React Query holds the request and sends it once the connection is back,
+            // so there is nothing to list yet. Say why rather than "no books" (#542).
+            <div className='flex items-center justify-center py-8'>
+              <span className='text-red-500'>{t('errorNoInternet')}</span>
+            </div>
           ) : error ? (
             <div className='flex items-center justify-center py-8'>
-              <span className='text-red-500'>{error.message}</span>
+              <span className='text-red-500'>{errorText(error, error.message)}</span>
             </div>
           ) : !books?.length ? (
             <div className='flex items-center justify-center py-8'>

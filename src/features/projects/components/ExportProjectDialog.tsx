@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { Loader2, TriangleAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,6 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useExportUsfm } from '@/features/projects/hooks/useExportUsfm';
+import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 import { Logger } from '@/lib/services/logger';
 
 interface Book {
@@ -53,6 +55,7 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
   projectUnitId,
   projectName,
 }) => {
+  const { t } = useTranslation();
   const [selectedBooks, setSelectedBooks] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -121,7 +124,14 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
 
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export Failed');
+      // A request that got no answer says why in words, not the browser's "Failed to fetch" (#542).
+      setError(
+        err instanceof NetworkError
+          ? t(networkErrorKey())
+          : err instanceof Error
+            ? err.message
+            : 'Export Failed'
+      );
       Logger.logException(err, {
         context: 'Export failed',
         projectUnitId,

@@ -414,6 +414,21 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `src/features/bible/components/DraftingUI.test.tsx` › "preserves a title being typed while a
   suggestion is in flight" and "does not accept later human text after clearing an AI-filled
   verse".
+- A request that gets no answer says why in words, never with the browser's own text ("Failed to
+  fetch" in Chromium, "NetworkError when attempting to fetch resource." in Firefox).
+  `fetchOrNetworkError` in `src/lib/api-utils.ts` turns that failure into a `NetworkError`, and
+  `networkErrorKey` picks the message: `errorNoInternet` while the browser is offline
+  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone and the book metadata
+  dialog use them (#542). React Query holds a request while the browser is offline, so the export
+  and the metadata saves set `networkMode: 'always'`: they go out anyway and fail at once with that
+  message, and a failed save keeps the edit in its field. The book list keeps the default: offline
+  it shows `errorNoInternet` instead of saying there are no books, and it loads once the connection
+  is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser is offline
+  (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there is no
+  internet when it fails offline, instead of waiting or the browser error";
+  `src/features/projects/components/EditBookMetadataDialog.test.tsx` › "says there is no internet
+  when a save fails offline, and keeps the edit (#542)" and "says there is no internet rather than
+  no books when it opens offline, and lists them once back (#542)".
 
 ## Feature flags
 
@@ -437,6 +452,47 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `config.features` in `src/lib/config.ts`. Vite inlines them, so each deploy is its own build
   (`.github/workflows/deploy.yml`). Tests pin them off in `vite.config.ts`, and a suite that needs
   one turns it on through `config.features`, not through the env.
+
+## Retractable Assistant answers
+
+`briefing_replace` and `turn_replace` atomically replace only the current assistant answer
+with full `markdown` and its next sequence plus an optional clean-lineage receipt. An empty replacement retracts
+provisional output. Earlier exchanges, the question and the composer draft remain unchanged.
+Operation/attempt fencing and interruption preserve the exact visible snapshot. Typed
+questions and suggested actions may both interrupt the initial briefing as soon as an authorized
+snapshot with continuation metadata exists, including a signed partial prefix while it streams. Submission pins that snapshot and fences later
+briefing replacements/completion; typed admission clears its draft, while suggested admission
+preserves the composer draft. Briefings without continuation metadata cannot authorize either submission origin; private snapshots with metadata may continue privately.
+Tests: `assistant.integrity.test.ts`, `assistant.turn.client.test.ts` and
+`assistant.conversation.test.ts`.
+
+The browser accepts answers up to the API's configurable emergency maximum of 32 MiB, with
+an approximate 256 MiB retained-content safeguard (content bytes plus per-event estimates, excluding actor receipts and transport envelopes); there is no answer character cap. The API defaults to
+8 MiB current answer and 64 MiB retained normalized stream, including discarded text. Frame
+and duration limits remain independent. `response_safety_limit` preserves partial output and
+shows localized incomplete-answer and deployment-administrator guidance, separate from input
+or context-size errors.
+
+Assistant append byte accounting scans only deltas, correcting split surrogate pairs; replacement
+recomputes size once. Receipts are opaque in Web; API requires the current incremental digest and
+clean-lineage markers. Legacy receipts cannot authorize shared publication. The shared emitted SSE-frame ceiling is 202,375,168 bytes:
+6 × the 32 MiB answer maximum for worst-case JSON escaping, plus 1 MiB for bounded metadata,
+receipts and the SSE envelope. It includes the terminating separator. The upstream BT frame
+ceiling (up to 8 MiB) is independent. HTTP JSON remains capped at 1 MiB. Fragment parsing scans
+only new chunks and assembles each complete frame once. Portable fixture `frame-v1.json` and
+`assistant.frame.test.ts` pin the contract; `assistant.work.test.ts` measures linear scanning for
+8 MiB briefing and follow-up streams without retaining all snapshots.
+
+Assistant sharing follows authenticated clean history. Normal Web sends `dont_cache: true` for typed
+input, retries and later buttons after typed/private ancestry. Private delivery and private cache hits
+provide no further shareable proof. API trusts false for the current question only with valid clean
+history; it deliberately does not parse output to prove a button click. Private history remains usable
+without historical receipt/catalog reconstruction. Cache identity is the exact provider input, output
+compatibility and epoch, independent of endpoint/artifact kind.
+
+Successor warming is one step per foreground/navigation activation. Arriving at a warmed pericope may
+warm its successor; background completion alone never recursively walks onward. Empty append deltas
+are skipped; state-changing replacements (including empty retractions) remain ordered and retained.
 
 ## Focus
 
