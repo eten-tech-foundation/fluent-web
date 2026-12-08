@@ -496,12 +496,16 @@ are skipped; state-changing replacements (including empty retractions) remain or
 
 ## Focus
 
-- When a dialog closes, Radix gives focus back to the dialog's own `DialogTrigger`. A dialog that
-  opens from code (a URL param or component state) has no trigger, so its `onCloseAutoFocus` has to
-  say where focus goes, or it falls to the page. The three dialogs of the milestone ⋮ menu (Edit
-  Book Metadata, Manage Books, Export Milestone) put it back on the ⋮ button (`focusMenuButton` in
-  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Tests:
+- The three dialogs of the milestone ⋮ menu (Edit Book Metadata, Manage Books, Export Milestone)
+  put focus back on the ⋮ button when they close (`focusMenuButton` in
+  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Radix gives focus back to a
+  dialog's own `DialogTrigger`, and these dialogs open from code (a URL param or component state),
+  so they have none: without `onCloseAutoFocus` focus falls to the page. This covers the milestone
+  menu only. Other dialogs that open from code don't do it yet. Tests:
   `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
   button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
   Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
-  ?modal=export link closes".
+  ?modal=export link closes". That file mocks Manage Books, so
+  `src/features/projects/components/ManageMilestoneBooksDialog.test.tsx` › "hands its
+  onCloseAutoFocus to the dialog, so the caller decides where focus goes on close" renders the real
+  dialog.
