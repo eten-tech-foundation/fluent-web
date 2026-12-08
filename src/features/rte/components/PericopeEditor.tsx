@@ -32,6 +32,7 @@ import {
   type VerseCaretRequest,
 } from '../lib/verse-caret';
 
+import { ActiveVerseOutline } from './ActiveVerseOutline';
 import { HeadingValidationMessage } from './HeadingValidationMessage';
 import { RepeatedWordContextMenu } from './RepeatedWordContextMenu';
 import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
@@ -406,6 +407,9 @@ export function PericopeEditor({
           }}
           onUsjChange={handleUsjChange}
         />
+        {/* The verse a click picked, outlined as in Chapter View (#648). Otherwise only the whole
+            box shows it is active, and Firefox draws no caret after an empty verse's number. */}
+        <ActiveVerseOutline contentKey={contentKey} readOnly={readOnly} surfaceRef={containerRef} />
         <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
       </div>
       <RepeatedWordContextMenu

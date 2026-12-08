@@ -309,3 +309,78 @@ describe('PericopeEditor keyboard focus (#624)', () => {
     expect(onKeyboardFocus).not.toHaveBeenCalled();
   });
 });
+
+describe('PericopeEditor verse outline (#648)', () => {
+  afterEach(() => {
+    window.getSelection()?.removeAllRanges();
+  });
+
+  const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+  function moveCaret(node: Node, offset: number) {
+    window.getSelection()!.collapse(node, offset);
+    document.dispatchEvent(new Event('selectionchange'));
+  }
+
+  function ninthWords(root: HTMLElement) {
+    const words = [...root.querySelectorAll('span')]
+      .flatMap(span => [...span.childNodes])
+      .find(node => node.textContent?.includes('Ninth'));
+    if (!words) throw new Error('no editor text contains "Ninth"');
+    return words;
+  }
+
+  const outlinedVerse = (container: HTMLElement) =>
+    container.querySelector('.active-verse-outline')?.getAttribute('data-active-verse');
+
+  it('outlines the verse the caret is in', async () => {
+    const { container } = renderEditor();
+    const root = await editorRoot(container);
+
+    moveCaret(ninthWords(root), 3);
+
+    await waitFor(() => expect(outlinedVerse(container)).toBe('9'));
+  });
+
+  it('outlines an empty verse whose number the caret follows, not the next number', async () => {
+    const { container } = renderEditor();
+    const root = await editorRoot(container);
+    const marker = root.querySelector('[data-number="10"]')!;
+    // Verses 10 and 11 are both empty, so their numbers sit side by side.
+    expect(marker.nextSibling).toBe(root.querySelector('[data-number="11"]'));
+    const paragraph = marker.parentElement!;
+
+    moveCaret(paragraph, Array.prototype.indexOf.call(paragraph.childNodes, marker) + 1);
+
+    await waitFor(() => expect(outlinedVerse(container)).toBe('10'));
+  });
+
+  it('takes the outline away when the caret leaves the box', async () => {
+    const { container } = renderEditor();
+    const root = await editorRoot(container);
+    moveCaret(ninthWords(root), 3);
+    await waitFor(() => expect(outlinedVerse(container)).toBe('9'));
+    const elsewhere = document.createElement('p');
+    elsewhere.textContent = 'Source words';
+    document.body.append(elsewhere);
+
+    try {
+      moveCaret(elsewhere.firstChild!, 3);
+
+      await waitFor(() => expect(container.querySelector('.active-verse-outline')).toBeNull());
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it('outlines nothing in a read-only box', async () => {
+    const { container } = renderEditor({ readOnly: true });
+    const root = await editorRoot(container);
+
+    moveCaret(ninthWords(root), 3);
+    await nextFrame();
+    await nextFrame();
+
+    expect(container.querySelector('.active-verse-outline')).toBeNull();
+  });
+});

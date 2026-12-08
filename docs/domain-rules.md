@@ -208,6 +208,16 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   `src/features/bible/components/PericopeRteGroup.test.tsx` › "makes that verse the active one
   without scrolling the page", "leaves a pericope that is not the active one to the click (#479)"
   and "makes the pericope active, as a click does".
+- The pericope box outlines the verse the caret is in, as Chapter View does, so a click shows
+  which verse it picked and not only which pericope (#648). The outline
+  (`src/features/rte/components/ActiveVerseOutline.tsx`) is drawn beside the editor's content and
+  never reaches USJ; a read-only box draws none. The caret right after a verse number is in that
+  verse, even an empty one whose number sits right before the next: typing goes there, and
+  Editorial's scripture reference says so too. Tests:
+  `src/features/rte/lib/active-verse.test.ts` › "gives the point right after an empty verse number
+  to that verse, not the next one"; `src/features/rte/components/PericopeEditor.caret.test.tsx` ›
+  "outlines an empty verse whose number the caret follows, not the next number" and "outlines
+  nothing in a read-only box".
 - Repeated-word underlines (#651) are drawn in a layer beside the editor's content
   (`src/features/rte/components/RepeatedWordUnderlines.tsx`), never as Editorial annotations, so
   they never reach USJ, a saved verse, the USFM export or the undo history. Each flag's words are
