@@ -61,6 +61,10 @@ interface MilestoneDetailPageProps {
   onBack?: () => void;
   onExport?: () => void;
   onEditMetadata?: () => void;
+  /** The ⋮ button that opens the milestone actions menu. */
+  menuButtonRef?: React.Ref<HTMLButtonElement>;
+  /** Puts focus back on the ⋮ button when a dialog opened from the menu closes (#542). */
+  onMenuDialogCloseAutoFocus?: (event: Event) => void;
   milestoneUpdatedAt?: string;
   isManager?: boolean;
 }
@@ -77,6 +81,8 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
   onBack,
   onExport,
   onEditMetadata,
+  menuButtonRef,
+  onMenuDialogCloseAutoFocus,
   milestoneUpdatedAt,
   isManager: isManagerProp,
 }) => {
@@ -352,6 +358,7 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
+                ref={menuButtonRef}
                 aria-label={t('moreMilestoneActionsAriaLabel')}
                 className='text-primary hover px-2'
                 size='sm'
@@ -511,6 +518,7 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
           projectId={Number(projectId)}
           sourceBibleId={projectSourceBibleId}
           onClose={() => setIsManageBooksOpen(false)}
+          onCloseAutoFocus={onMenuDialogCloseAutoFocus}
         />
       )}
     </div>

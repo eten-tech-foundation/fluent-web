@@ -2,7 +2,7 @@ import { createRef } from 'react';
 
 import { Editorial, type EditorRef } from '@eten-tech-foundation/platform-editor';
 import { render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RepeatedWordHighlight } from '@/features/checks/checks.types';
 
@@ -117,6 +117,54 @@ describe('repeatedWordAt (#651, for the menu in #652)', () => {
       expect.objectContaining({ word: 'first', left: xOf(3), width: 3 * CHAR, height: 20 }),
       expect.objectContaining({ word: 'second', left: xOf(7), width: 3 * CHAR, height: 20 }),
     ]);
+  });
+});
+
+describe('where the underline hangs (#651 spacing)', () => {
+  /** A canvas whose font has this ascent, the one thing the layout reads from it. */
+  const stubCanvas = (ascent: number) =>
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { font: '', measureText: () => ({ fontBoundingBoxAscent: ascent }) };
+        }
+      }
+    );
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The word boxes grown at the bottom, as Firefox grows them for a fallback font's descent. */
+  const growBoxes = (height: number) => {
+    const fake = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = function (this: Range) {
+      return Array.from(fake.call(this)).map(
+        box => new DOMRect(box.x, box.y, box.width, height)
+      ) as unknown as DOMRectList;
+    };
+  };
+
+  it('hangs it from the font baseline, however far the word box reaches below', async () => {
+    const { root } = await setup();
+    const tracker = new RepeatedWordTracker([{ verseNumber: 1, text: TEXT }]);
+    tracker.setHighlights([flag(0, 3)]);
+    stubCanvas(15);
+
+    expect(underlineSegments(root, root, tracker).map(s => s.baseline)).toEqual([15, 15]);
+    growBoxes(30);
+    expect(underlineSegments(root, root, tracker).map(s => [s.height, s.baseline])).toEqual([
+      [30, 15],
+      [30, 15],
+    ]);
+  });
+
+  it('keeps the old place, near the bottom of the box, when the font cannot be measured', async () => {
+    const { root } = await setup();
+    const tracker = new RepeatedWordTracker([{ verseNumber: 1, text: TEXT }]);
+    tracker.setHighlights([flag(0, 3)]);
+
+    expect(underlineSegments(root, root, tracker).map(s => s.baseline)).toEqual([17, 17]);
   });
 });
 

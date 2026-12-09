@@ -38,6 +38,11 @@ interface EditBookMetadataDialogProps {
   isOpen: boolean;
   projectUnitId: number | null;
   onClose: () => void;
+  /**
+   * Radix's onCloseAutoFocus: moves focus as the dialog closes. Nothing on the page is a Radix
+   * trigger for this dialog, so without it focus falls to the page.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 type TocValues = Record<TocField, string>;
@@ -88,6 +93,7 @@ const BookMetadataSession: React.FC<EditBookMetadataDialogProps> = ({
   isOpen,
   projectUnitId,
   onClose,
+  onCloseAutoFocus,
 }) => {
   const { t } = useTranslation();
   const { data: books, isLoading, isPaused, error } = useBookDetails(projectUnitId, isOpen);
@@ -275,6 +281,7 @@ const BookMetadataSession: React.FC<EditBookMetadataDialogProps> = ({
           rather than squeezing the list to nothing (CodeRabbit on #599). */}
       <DialogContent
         className='flex max-h-[80vh] flex-col gap-0 overflow-y-auto p-0 sm:max-w-2xl'
+        onCloseAutoFocus={onCloseAutoFocus}
         onWheel={scrollListFromOutside}
       >
         <DialogHeader className='px-6 pt-6 pb-4'>

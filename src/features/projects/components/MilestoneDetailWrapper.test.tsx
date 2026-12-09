@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ReactNode } from 'react';
 
+import { http, HttpResponse } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { config } from '@/lib/config';
 import { type ChapterAssignmentProgress, type UserDetail } from '@/lib/types';
-import { renderWithProviders, screen } from '@/test/render';
+import { server } from '@/test/msw/server';
+import { act, renderWithProviders, screen, waitFor } from '@/test/render';
 
 import { MilestoneDetailWrapper } from './MilestoneDetailWrapper';
 
@@ -9,16 +15,41 @@ interface ManageBooksProps {
   isOpen: boolean;
   milestoneId: number;
   projectId: number;
+  onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-const { state, navigate, manageBooksDialog, project, milestone } = vi.hoisted(() => ({
+interface Search {
+  modal?: string;
+}
+
+const { state, navigate, manageBooksDialog, project, milestone, search } = vi.hoisted(() => ({
   state: {
     userdetail: null as UserDetail | null,
     assignments: [] as ChapterAssignmentProgress[],
     books: [] as Array<{ bookId: number; code: string; engDisplayName: string }>,
   },
   navigate: vi.fn(),
-  manageBooksDialog: vi.fn((_props: ManageBooksProps) => null),
+  manageBooksDialog: vi.fn((_props: ManageBooksProps): ReactNode => null),
+  // The route's search params. The page reads them as it would from the router, and re-renders
+  // when a test changes them.
+  search: (() => {
+    let current: Search = {};
+    const listeners = new Set<() => void>();
+    return {
+      get: () => current,
+      set: (next: Search) => {
+        current = next;
+        listeners.forEach(listener => listener());
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+  })(),
   project: {
     id: 5,
     name: 'Translation project',
@@ -65,14 +96,17 @@ vi.mock('react-i18next', async () => {
     }),
   };
 });
-vi.mock('@tanstack/react-router', () => ({
-  getRouteApi: () => ({
-    useParams: () => ({ projectId: '5', milestoneId: '10' }),
-    useSearch: () => ({}),
-  }),
-  useLocation: () => ({ state: undefined }),
-  useNavigate: () => navigate,
-}));
+vi.mock('@tanstack/react-router', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+    getRouteApi: () => ({
+      useParams: () => ({ projectId: '5', milestoneId: '10' }),
+      useSearch: () => useSyncExternalStore(search.subscribe, search.get),
+    }),
+    useLocation: () => ({ state: undefined }),
+    useNavigate: () => navigate,
+  };
+});
 vi.mock('@/store/store', () => ({ useAppStore: () => ({ userdetail: state.userdetail }) }));
 vi.mock('@/features/projects/hooks/useProjectDetails', () => ({
   useProjectDetails: () => ({ data: project, isLoading: false, error: null }),
@@ -242,5 +276,71 @@ describe('MilestoneDetailWrapper milestone actions menu (#542)', () => {
     await user.click(editItem);
     await user.click(exportItem);
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+type User = ReturnType<typeof renderWithProviders>['user'];
+
+/** Picks `item` from the ⋮ menu the way a keyboard user does: Enter, ArrowDown to it, Enter. */
+const pickWithKeyboard = async (user: User, menuButton: HTMLElement, item: string) => {
+  act(() => menuButton.focus());
+  await user.keyboard('{Enter}');
+  const items = await screen.findAllByRole('menuitem');
+  const target = screen.getByRole('menuitem', { name: item });
+  const steps = items.indexOf(target);
+  if (steps > 0) await user.keyboard('{ArrowDown}'.repeat(steps));
+  await waitFor(() => expect(target).toHaveFocus());
+  await user.keyboard('{Enter}');
+};
+
+describe('MilestoneDetailWrapper gives focus back to the ⋮ button (#542)', () => {
+  beforeEach(() => {
+    state.assignments = [johnChapter3];
+    state.books = [{ bookId: 30, code: 'JHN', engDisplayName: 'John' }];
+    // As with the router, a navigation changes the search params and the page re-renders.
+    navigate.mockImplementation(({ search: next }: { search?: Search }) => search.set(next ?? {}));
+    // The real Manage Books needs the API; this one is a plain dialog that takes the same props.
+    manageBooksDialog.mockImplementation(({ isOpen, onClose, onCloseAutoFocus }) => (
+      <Dialog open={isOpen} onOpenChange={onClose}>
+        <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+          <DialogTitle>Manage Books</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    ));
+    server.use(
+      http.get(`${config.api.url}/project-units/10/book-details`, () => HttpResponse.json([]))
+    );
+  });
+
+  afterEach(() => {
+    navigate.mockImplementation(() => undefined);
+    manageBooksDialog.mockImplementation(() => null);
+    search.set({});
+  });
+
+  it.each(['Export Milestone', 'Edit Book Metadata', 'Manage Books'])(
+    'puts focus back on the ⋮ button when %s, picked with the keyboard, closes with Escape',
+    async item => {
+      const { user } = renderAs(userWithRole('Project Manager'));
+      const menuButton = screen.getByRole('button', MENU_BUTTON);
+
+      await pickWithKeyboard(user, menuButton, item);
+      const dialog = await screen.findByRole('dialog', { name: item });
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(menuButton).toHaveFocus());
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    }
+  );
+
+  it('puts focus on the ⋮ button when the export dialog of a ?modal=export link closes', async () => {
+    search.set({ modal: 'export' });
+    const { user } = renderAs(userWithRole('Project Translator'));
+    await screen.findByRole('dialog', { name: 'Export Milestone' });
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.getByRole('button', MENU_BUTTON)).toHaveFocus());
   });
 });

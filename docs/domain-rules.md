@@ -503,3 +503,19 @@ compatibility and epoch, independent of endpoint/artifact kind.
 Successor warming is one step per foreground/navigation activation. Arriving at a warmed pericope may
 warm its successor; background completion alone never recursively walks onward. Empty append deltas
 are skipped; state-changing replacements (including empty retractions) remain ordered and retained.
+
+## Focus
+
+- The three dialogs of the milestone ⋮ menu (Edit Book Metadata, Manage Books, Export Milestone)
+  put focus back on the ⋮ button when they close (`focusMenuButton` in
+  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Radix gives focus back to a
+  dialog's own `DialogTrigger`, and these dialogs open from code (a URL param or component state),
+  so they have none: without `onCloseAutoFocus` focus falls to the page. This covers the milestone
+  menu only. Other dialogs that open from code don't do it yet. Tests:
+  `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
+  button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
+  Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
+  ?modal=export link closes". That file mocks Manage Books, so
+  `src/features/projects/components/ManageMilestoneBooksDialog.test.tsx` › "hands its
+  onCloseAutoFocus to the dialog, so the caller decides where focus goes on close" renders the real
+  dialog.
