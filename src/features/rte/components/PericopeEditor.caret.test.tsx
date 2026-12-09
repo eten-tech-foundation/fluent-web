@@ -43,6 +43,24 @@ function caretAfterNumber(root: HTMLElement) {
   return before instanceof Element ? before.getAttribute('data-number') : undefined;
 }
 
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+/** Put the DOM caret somewhere and say so, as the browser does after every caret move. */
+function moveCaret(node: Node, offset: number) {
+  window.getSelection()!.collapse(node, offset);
+  document.dispatchEvent(new Event('selectionchange'));
+}
+
+/** The editor text node that contains `needle`. */
+function wordsOf(root: HTMLElement, needle: string) {
+  const words = [...root.querySelectorAll('span')]
+    .flatMap(span => [...span.childNodes])
+    .find(node => node.textContent?.includes(needle));
+  // A miss would clear the selection, and a test that expects silence would pass on nothing.
+  if (!words) throw new Error(`no editor text contains "${needle}"`);
+  return words;
+}
+
 describe('PericopeEditor caret requests (#479)', () => {
   afterEach(() => {
     window.getSelection()?.removeAllRanges();
@@ -124,21 +142,6 @@ describe('PericopeEditor caret moves (#624)', () => {
   afterEach(() => {
     window.getSelection()?.removeAllRanges();
   });
-
-  /** Put the DOM caret somewhere and say so, as the browser does after every caret move. */
-  function moveCaret(node: Node, offset: number) {
-    window.getSelection()!.collapse(node, offset);
-    document.dispatchEvent(new Event('selectionchange'));
-  }
-
-  function wordsOf(root: HTMLElement, needle: string) {
-    const words = [...root.querySelectorAll('span')]
-      .flatMap(span => [...span.childNodes])
-      .find(node => node.textContent?.includes(needle));
-    // A miss would clear the selection, and a test that expects silence would pass on nothing.
-    if (!words) throw new Error(`no editor text contains "${needle}"`);
-    return words;
-  }
 
   it('reports each verse the caret moves into', async () => {
     const onActiveVerseChange = vi.fn();
@@ -249,16 +252,6 @@ describe('PericopeEditor keyboard focus (#624)', () => {
     (document.activeElement as HTMLElement | null)?.blur();
   });
 
-  const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-
-  function wordsOf(root: HTMLElement, needle: string) {
-    const words = [...root.querySelectorAll('span')]
-      .flatMap(span => [...span.childNodes])
-      .find(node => node.textContent?.includes(needle));
-    if (!words) throw new Error(`no editor text contains "${needle}"`);
-    return words;
-  }
-
   it('reports the verse the caret lands in when Tab brings focus in', async () => {
     const onKeyboardFocus = vi.fn();
     const { container } = renderEditor({ onKeyboardFocus });
@@ -313,22 +306,8 @@ describe('PericopeEditor keyboard focus (#624)', () => {
 describe('PericopeEditor verse outline (#648)', () => {
   afterEach(() => {
     window.getSelection()?.removeAllRanges();
+    vi.restoreAllMocks();
   });
-
-  const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-
-  function moveCaret(node: Node, offset: number) {
-    window.getSelection()!.collapse(node, offset);
-    document.dispatchEvent(new Event('selectionchange'));
-  }
-
-  function ninthWords(root: HTMLElement) {
-    const words = [...root.querySelectorAll('span')]
-      .flatMap(span => [...span.childNodes])
-      .find(node => node.textContent?.includes('Ninth'));
-    if (!words) throw new Error('no editor text contains "Ninth"');
-    return words;
-  }
 
   const outlinedVerse = (container: HTMLElement) =>
     container.querySelector('.active-verse-outline')?.getAttribute('data-active-verse');
@@ -337,9 +316,26 @@ describe('PericopeEditor verse outline (#648)', () => {
     const { container } = renderEditor();
     const root = await editorRoot(container);
 
-    moveCaret(ninthWords(root), 3);
+    moveCaret(wordsOf(root, 'Ninth'), 3);
 
     await waitFor(() => expect(outlinedVerse(container)).toBe('9'));
+  });
+
+  it('draws the outline around the lines of that verse', async () => {
+    // jsdom lays out nothing, so give the verse's text one line to measure.
+    vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+      new DOMRect(10, 20, 80, 18),
+    ] as unknown as DOMRectList);
+    const { container } = renderEditor();
+    const root = await editorRoot(container);
+
+    moveCaret(wordsOf(root, 'Ninth'), 3);
+
+    await waitFor(() =>
+      expect(container.querySelector('.active-verse-outline svg path')?.getAttribute('d')).toMatch(
+        /^M/
+      )
+    );
   });
 
   it('outlines an empty verse whose number the caret follows, not the next number', async () => {
@@ -358,7 +354,7 @@ describe('PericopeEditor verse outline (#648)', () => {
   it('takes the outline away when the caret leaves the box', async () => {
     const { container } = renderEditor();
     const root = await editorRoot(container);
-    moveCaret(ninthWords(root), 3);
+    moveCaret(wordsOf(root, 'Ninth'), 3);
     await waitFor(() => expect(outlinedVerse(container)).toBe('9'));
     const elsewhere = document.createElement('p');
     elsewhere.textContent = 'Source words';
@@ -377,7 +373,7 @@ describe('PericopeEditor verse outline (#648)', () => {
     const { container } = renderEditor({ readOnly: true });
     const root = await editorRoot(container);
 
-    moveCaret(ninthWords(root), 3);
+    moveCaret(wordsOf(root, 'Ninth'), 3);
     await nextFrame();
     await nextFrame();
 

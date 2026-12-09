@@ -407,7 +407,7 @@ export function PericopeEditor({
           }}
           onUsjChange={handleUsjChange}
         />
-        {/* The verse a click picked, outlined as in Chapter View (#648). Otherwise only the whole
+        {/* The verse the caret is in, by click or keyboard, outlined as in Chapter View (#648). Otherwise only the whole
             box shows it is active, and Firefox draws no caret after an empty verse's number. */}
         <ActiveVerseOutline contentKey={contentKey} readOnly={readOnly} surfaceRef={containerRef} />
         <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
