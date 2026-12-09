@@ -52,10 +52,60 @@ export interface UnderlineSegment {
   top: number;
   width: number;
   height: number;
+  /** How far the text's baseline sits below `top`. */
+  baseline: number;
 }
 
 const lineBoxes = (range: Range): DOMRect[] =>
   Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+
+/** The wave's box: the line runs along its middle and stays inside it, stroke included. */
+export const WAVE_HEIGHT = 6;
+/** How far below the baseline the wave's box starts. */
+export const WAVE_GAP = 1;
+/** One rise and fall of the wave, in pixels. */
+const WAVELENGTH = 6;
+/**
+ * Where the baseline goes when the font can't be measured (jsdom has no canvas): the wave then
+ * sits as it did before #651's spacing fix, its box 2px above the bottom of the word's box.
+ */
+const FALLBACK_BASELINE_FROM_BOTTOM = 2 + WAVE_GAP;
+
+const ascentByFont = new Map<string, number | null>();
+
+/**
+ * The ascent of an element's first available font, which is where a line's text sits: a word's
+ * client rect starts that far above the baseline in Chromium and Firefox alike. The bottom of the
+ * rect is no guide, because Firefox grows it to fit a fallback font's descent (Kannada,
+ * Devanagari, Arabic), and an underline hung from it reached the line below (#651).
+ */
+function fontAscent(element: Element): number | null {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  const style = getComputedStyle(element);
+  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const known = ascentByFont.get(font);
+  if (known !== undefined) return known;
+  const context = new OffscreenCanvas(1, 1).getContext('2d');
+  let ascent: number | null = null;
+  if (context) {
+    context.font = font;
+    const measured = context.measureText('x').fontBoundingBoxAscent;
+    if (Number.isFinite(measured)) ascent = measured;
+  }
+  // Fonts still loading would measure as a fallback; the layer redraws once they're in.
+  const fonts = element.ownerDocument.fonts as FontFaceSet | undefined;
+  if (fonts?.status === 'loaded') ascentByFont.set(font, ascent);
+  return ascent;
+}
+
+/** How far below the top of a word's box its baseline sits. */
+function baselineIn(range: Range, rect: DOMRect): number {
+  const node = range.startContainer;
+  const element = node instanceof Element ? node : node.parentElement;
+  const ascent = element ? fontAscent(element) : null;
+  if (ascent === null) return rect.height - FALLBACK_BASELINE_FROM_BOTTOM;
+  return Math.min(ascent, rect.height);
+}
 
 /** Where to draw each underlined word, line by line, relative to `layer` (which holds `root`). */
 export function underlineSegments(
@@ -77,17 +127,11 @@ export function underlineSegments(
         top: rect.top - origin.top + layer.scrollTop - layer.clientTop,
         width: rect.width,
         height: rect.height,
+        baseline: baselineIn(words[word], rect),
       }))
     )
   );
 }
-
-/** The wave's box: the line runs along its middle and stays inside it, stroke included. */
-export const WAVE_HEIGHT = 6;
-/** How far the wave's box starts above the bottom of the word's line box. */
-export const WAVE_DROP = 2;
-/** One rise and fall of the wave, in pixels. */
-const WAVELENGTH = 6;
 
 /** A wavy line across `width`, along the middle of a {@link WAVE_HEIGHT}-tall box. */
 export function wavePath(width: number): string {
@@ -99,8 +143,12 @@ export function wavePath(width: number): string {
   return path;
 }
 
-/** How far below a word's box a pointer still counts as on it: the underline is part of it. */
-const UNDERLINE_REACH = WAVE_HEIGHT - WAVE_DROP;
+/**
+ * How far below a word's box a pointer still counts as on it: the underline is part of it. The
+ * wave now sits inside the box under the baseline, so this only covers a box the browser drew
+ * short; it keeps the reach the menu had when the wave hung from the bottom of the box.
+ */
+const UNDERLINE_REACH = 4;
 
 /** Whether a point is on a line of the editor's text, not just near one. */
 function isOnText(root: HTMLElement, x: number, y: number): boolean {
