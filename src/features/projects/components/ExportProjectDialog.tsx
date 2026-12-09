@@ -35,6 +35,11 @@ interface Book {
 interface ExportProjectDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Radix's onCloseAutoFocus: moves focus as the dialog closes. Nothing on the page is a Radix
+   * trigger for this dialog, so without it focus falls to the page.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
   books: Book[];
   isLoading?: boolean;
   projectUnitId: number | null;
@@ -44,6 +49,7 @@ interface ExportProjectDialogProps {
 export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   books,
   isLoading = false,
   projectUnitId,
@@ -149,7 +155,10 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className='flex max-h-[80vh] flex-col sm:max-w-2xl'>
+      <DialogContent
+        className='flex max-h-[80vh] flex-col sm:max-w-2xl'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader className='flex-shrink-0'>
           <DialogTitle className='flex items-center justify-between'>Export Milestone</DialogTitle>
         </DialogHeader>

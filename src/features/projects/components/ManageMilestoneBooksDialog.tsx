@@ -86,6 +86,11 @@ const MoveMilestoneMenuItem: React.FC<MoveMilestoneMenuItemProps> = ({ milestone
 interface ManageMilestoneBooksDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Radix's onCloseAutoFocus: moves focus as the dialog closes. Nothing on the page is a Radix
+   * trigger for this dialog, so without it focus falls to the page.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
   projectId: number;
   milestoneId: number;
   sourceBibleId: number;
@@ -99,6 +104,7 @@ interface PendingRemoval {
 export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProps> = ({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   projectId,
   milestoneId,
   sourceBibleId,
@@ -163,7 +169,10 @@ export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProp
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onClose}>
-        <DialogContent className='gap-0 overflow-hidden p-0 sm:max-w-[500px]'>
+        <DialogContent
+          className='gap-0 overflow-hidden p-0 sm:max-w-[500px]'
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader className='border-border border-b px-6 py-4'>
             <DialogTitle>{t('manageBooks')}</DialogTitle>
           </DialogHeader>
