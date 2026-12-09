@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 
 import { getRouteApi, useLocation, useNavigate } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
@@ -20,6 +20,7 @@ export const MilestoneDetailWrapper: React.FC = () => {
   const navigate = useNavigate();
   const { projectId, milestoneId } = routeApi.useParams();
   const { modal } = routeApi.useSearch();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   const {
     data: project,
@@ -88,6 +89,13 @@ export const MilestoneDetailWrapper: React.FC = () => {
     });
   };
 
+  // The ⋮ menu's dialogs open from code, not from a Radix trigger, so Radix has nowhere to put
+  // focus back when they close and it falls to the page. Put it back on the ⋮ button (#542).
+  const focusMenuButton = (event: Event) => {
+    event.preventDefault();
+    menuButtonRef.current?.focus();
+  };
+
   const projectUnitId = useMemo(() => Number(milestoneId) || null, [milestoneId]);
 
   const exportBooks = useMemo(() => {
@@ -149,6 +157,7 @@ export const MilestoneDetailWrapper: React.FC = () => {
     <>
       <MilestoneDetailPage
         isManager={isProjectMgr}
+        menuButtonRef={menuButtonRef}
         milestoneId={Number(milestoneId)}
         milestoneName={currentMilestone?.name}
         milestoneUpdatedAt={currentMilestone?.updatedAt}
@@ -161,6 +170,7 @@ export const MilestoneDetailWrapper: React.FC = () => {
         onBack={handleBack}
         onEditMetadata={handleOpenMetadata}
         onExport={handleOpenExport}
+        onMenuDialogCloseAutoFocus={focusMenuButton}
       />
       <ExportProjectDialog
         books={exportBooks}
@@ -169,11 +179,13 @@ export const MilestoneDetailWrapper: React.FC = () => {
         projectName={project.name}
         projectUnitId={projectUnitId}
         onClose={handleCloseExport}
+        onCloseAutoFocus={focusMenuButton}
       />
       <EditBookMetadataDialog
         isOpen={isProjectMgr && modal === 'metadata'}
         projectUnitId={projectUnitId}
         onClose={handleCloseMetadata}
+        onCloseAutoFocus={focusMenuButton}
       />
     </>
   );
