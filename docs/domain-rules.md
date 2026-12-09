@@ -208,6 +208,16 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   `src/features/bible/components/PericopeRteGroup.test.tsx` › "makes that verse the active one
   without scrolling the page", "leaves a pericope that is not the active one to the click (#479)"
   and "makes the pericope active, as a click does".
+- The pericope box outlines the verse the caret is in, as Chapter View does, so a click shows
+  which verse it picked and not only which pericope (#648). The outline
+  (`src/features/rte/components/ActiveVerseOutline.tsx`) is drawn beside the editor's content and
+  never reaches USJ; a read-only box draws none. The caret right after a verse number is in that
+  verse, even an empty one whose number sits right before the next: typing goes there, and
+  Editorial's scripture reference says so too. Tests:
+  `src/features/rte/lib/active-verse.test.ts` › "gives the point right after an empty verse number
+  to that verse, not the next one"; `src/features/rte/components/PericopeEditor.caret.test.tsx` ›
+  "outlines an empty verse whose number the caret follows, not the next number" and "outlines
+  nothing in a read-only box".
 - Repeated-word underlines (#651) are drawn in a layer beside the editor's content
   (`src/features/rte/components/RepeatedWordUnderlines.tsx`), never as Editorial annotations, so
   they never reach USJ, a saved verse, the USFM export or the undo history. Each flag's words are
@@ -493,3 +503,19 @@ compatibility and epoch, independent of endpoint/artifact kind.
 Successor warming is one step per foreground/navigation activation. Arriving at a warmed pericope may
 warm its successor; background completion alone never recursively walks onward. Empty append deltas
 are skipped; state-changing replacements (including empty retractions) remain ordered and retained.
+
+## Focus
+
+- The three dialogs of the milestone ⋮ menu (Edit Book Metadata, Manage Books, Export Milestone)
+  put focus back on the ⋮ button when they close (`focusMenuButton` in
+  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Radix gives focus back to a
+  dialog's own `DialogTrigger`, and these dialogs open from code (a URL param or component state),
+  so they have none: without `onCloseAutoFocus` focus falls to the page. This covers the milestone
+  menu only. Other dialogs that open from code don't do it yet. Tests:
+  `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
+  button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
+  Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
+  ?modal=export link closes". That file mocks Manage Books, so
+  `src/features/projects/components/ManageMilestoneBooksDialog.test.tsx` › "hands its
+  onCloseAutoFocus to the dialog, so the caller decides where focus goes on close" renders the real
+  dialog.

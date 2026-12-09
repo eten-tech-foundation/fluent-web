@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { EDITOR_SELECTOR } from '../lib/editor-dom';
 import {
   underlineSegments,
-  WAVE_DROP,
+  WAVE_GAP,
   WAVE_HEIGHT,
   wavePath,
   type UnderlineSegment,
@@ -35,7 +35,8 @@ const sameSegments = (a: UnderlineSegment[], b: UnderlineSegment[]): boolean =>
       segment.left === b[index].left &&
       segment.top === b[index].top &&
       segment.width === b[index].width &&
-      segment.height === b[index].height
+      segment.height === b[index].height &&
+      segment.baseline === b[index].baseline
   );
 
 interface Props {
@@ -46,7 +47,8 @@ interface Props {
 }
 
 /**
- * Wavy underlines under the words of each active repeated-word flag (#651), drawn beside Lexical's
+ * Wavy underlines under the words of each active repeated-word flag (#651), just under the
+ * baseline the way a word processor draws its spelling underline, drawn beside Lexical's
  * content the way the active verse outline is: never part of the document, so they can't reach
  * the saved text, the export or the undo history, and the pointer goes straight through them to
  * the text. They are redrawn whenever the flags, the editor's DOM, its size or its fonts change.
@@ -123,7 +125,7 @@ export function RepeatedWordUnderlines({ layerRef, tracker }: Props) {
           data-occurrence-key={segment.occurrenceKey}
           data-word={segment.word}
           height={WAVE_HEIGHT}
-          style={{ left: segment.left, top: segment.top + segment.height - WAVE_DROP }}
+          style={{ left: segment.left, top: segment.top + segment.baseline + WAVE_GAP }}
           width={segment.width}
         >
           <path d={wavePath(segment.width)} />

@@ -125,6 +125,8 @@ describe('repeated-word underlines (#651)', () => {
     expect(first.style.left).toBe(leftOf(container, 'the the'));
     expect(second.style.left).toBe(leftOf(container, 'the beginning'));
     expect(first.getAttribute('width')).toBe(`${3 * CHAR}`);
+    // jsdom can't measure the font, so the wave keeps its old place: 2px above the box bottom.
+    expect(first.style.top).toBe('18px');
     expect(first.querySelector('path')?.getAttribute('d')).toBe(wavePath(3 * CHAR));
     // Drawn beside the document, never in it: no change reaches the save path.
     expect(root.querySelector('svg, mark')).toBeNull();
