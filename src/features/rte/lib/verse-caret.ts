@@ -44,8 +44,8 @@ function lastWords(
 
 /**
  * The verse the caret is in, or undefined outside a verse (a heading, say). Right after a verse
- * number it is that number's verse: an empty verse is only its number, so a click leaves the caret
- * between it and the next number, a point `activeVerseRange` gives to the next verse.
+ * number it is that number's verse, even an empty one followed at once by the next number (see
+ * `activeVerseRangeAt`).
  */
 export function verseAtCaret(root: HTMLElement, selection: Selection | null): number | undefined {
   const focus = selection?.focusNode;
@@ -66,9 +66,6 @@ export function verseAtSelectionAnchor(
 }
 
 function verseAtPoint(root: HTMLElement, node: Node, offset: number): number | undefined {
-  const before = node.childNodes[offset - 1];
-  if (before instanceof Element && before.matches(VERSE_MARKER_SELECTOR) && root.contains(before))
-    return Number(before.getAttribute('data-number'));
   const active = activeVerseRangeAt(root, node, offset);
   return active ? Number(active.verse) : undefined;
 }
