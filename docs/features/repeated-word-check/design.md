@@ -9,7 +9,9 @@ still uses a textarea and shows no underlines.
 ## What the translator sees
 
 Each active repeated-word flag gets a wavy underline, 2px thick in `--warning` (`#e48f06`), under
-both words of the pair. Ignored occurrences have none. The underlines come from the same check
+both words of the pair. Ignored occurrences have none. The wave sits just under the baseline, the
+way Google Docs draws its spelling underline, so it stays clear of the line below in every script
+(QA found it touching the next line of Kannada in Firefox). The underlines come from the same check
 result and the same suppression cascade as the Checks panel, so they change when the panel does:
 on each auto-save, and at once when an occurrence is ignored or "Undo Ignore" brings it back.
 
@@ -48,7 +50,10 @@ underlined whole; a word that can't be followed exactly drops the flag until the
   [#553](https://github.com/eten-tech-foundation/scripture-editors/pull/553)), but no
   platform-editor release has them yet. So the editor's document is never touched:
   `RepeatedWordUnderlines` draws SVG waves in a layer beside the editor's content, the way the
-  active verse outline is drawn. Nothing reaches USJ, the saved verse rows, the USFM export or the
+  active verse outline is drawn. Each wave hangs 1px under the baseline, found as the top of the
+  word's client rect plus the ascent of its element's font (`fontBoundingBoxAscent` from an
+  `OffscreenCanvas`). That holds in Chromium and Firefox for every script; the bottom of the rect
+  does not, since Firefox grows it to fit a fallback font's descent. Nothing reaches USJ, the saved verse rows, the USFM export or the
   undo history, and the pointer goes through the layer to the text. The layer reads the flags from
   context itself, so a new check redraws it without re-rendering the editor.
 - `RepeatedWordTracker` (`src/features/rte/lib/`) follows each flag's words through every change
