@@ -336,6 +336,24 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
     });
   }, []);
 
+  const handleSelectAllChange = useCallback((assignmentIds: number[], checked: boolean) => {
+    setSelectedAssignments(prev => {
+      if (!checked) {
+        const cleared = new Set(assignmentIds);
+        return prev.filter(id => !cleared.has(id));
+      }
+      const selected = new Set(prev);
+      return [...prev, ...assignmentIds.filter(id => !selected.has(id))];
+    });
+  }, []);
+
+  // Each book starts with no chapters selected, so Assign never reaches a chapter the table no
+  // longer shows (#658).
+  const handleBookChange = useCallback((book: string) => {
+    setSelectedBook(book);
+    setSelectedAssignments([]);
+  }, []);
+
   if (!projectId) {
     return (
       <div className='flex h-full items-center justify-center'>
@@ -443,7 +461,7 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
         <div className='flex min-h-0 w-full flex-1 flex-col lg:w-3/4 lg:grow'>
           <div className='shrink-0 pb-4 pl-[3px]'>
             <div className='flex items-center gap-3'>
-              <Select value={selectedBook} onValueChange={setSelectedBook}>
+              <Select value={selectedBook} onValueChange={handleBookChange}>
                 <SelectTrigger className='my-0.5 w-[200px] lg:w-[250px]'>
                   <SelectValue
                     placeholder={booksLoading ? t('loadingBooks') : t('bookSelectPlaceholder')}
@@ -491,6 +509,7 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
             selectedBook={selectedBook}
             onCheckboxChange={handleCheckboxChange}
             onRowClick={handleChapterRowClick}
+            onSelectAllChange={handleSelectAllChange}
           />
         </div>
       </div>
