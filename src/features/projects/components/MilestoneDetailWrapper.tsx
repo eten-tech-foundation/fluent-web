@@ -3,12 +3,10 @@ import { useMemo, useRef } from 'react';
 import { getRouteApi, useLocation, useNavigate } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
 
-import { CrossOrgProjectPrompt } from '@/components/CrossOrgProjectPrompt';
 import { useGetMilestones } from '@/features/projects/hooks/useMilestones';
 import { useProjectDetails } from '@/features/projects/hooks/useProjectDetails';
 import { useProjectBooks } from '@/features/projects/hooks/useProjectUnitBooks';
 import { useChapterAssignments } from '@/hooks/useChapterAssignment';
-import { useProjectOrgAccess } from '@/hooks/useProjectOrgAccess';
 import { canManageProject } from '@/lib/grant-utils';
 import { useAppStore } from '@/store/store';
 
@@ -35,7 +33,6 @@ export const MilestoneDetailWrapper: React.FC = () => {
 
   const location = useLocation();
   const { userdetail } = useAppStore();
-  const { crossOrgGrant } = useProjectOrgAccess(projectId);
 
   // A Super Admin gets the controls an Org Manager of the project's organization has (#566).
   const isProjectMgr = canManageProject(userdetail, project?.id);
@@ -132,10 +129,6 @@ export const MilestoneDetailWrapper: React.FC = () => {
       };
     });
   }, [books, chapterAssignments, milestoneId]);
-
-  if (crossOrgGrant) {
-    return <CrossOrgProjectPrompt targetGrant={crossOrgGrant} />;
-  }
 
   if (projectLoading) {
     return (

@@ -4,7 +4,6 @@ import { Outlet, useLocation, useNavigate, useSearch } from '@tanstack/react-rou
 import { Loader2 } from 'lucide-react';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { RoleAccessBanner } from '@/components/RoleAccessBanner';
 import { SettingsModal } from '@/components/SettingsModal';
 import { Button } from '@/components/ui/button';
 import { FlagOverrideChip } from '@/features/flags';
@@ -126,7 +125,6 @@ export function AuthenticatedLayout(): React.JSX.Element {
     <ErrorBoundary>
       <div className='flex h-screen flex-col overflow-hidden'>
         <Header />
-        <RoleAccessBanner />
         <main className='relative flex-1 overflow-hidden p-4'>
           {isOrgSwitching && (
             <div className='bg-background/80 absolute inset-0 z-50 flex flex-col items-center justify-center backdrop-blur-xs transition-all duration-200'>

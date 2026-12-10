@@ -1,9 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type SavePayload } from '@/features/bible/hooks/useBibleTextDebounce';
 import { useDrafting } from '@/features/bible/hooks/useDrafting';
+import { type WorkflowStep } from '@/features/projects/hooks/useProjectWorkflow';
 import {
   ChapterAssignmentStatus,
   type DraftingUIProps,
@@ -71,6 +71,17 @@ vi.mock('@/hooks/useRefreshUserDetail', () => ({
 // The audio page boundary only needs a registry to report the page to.
 vi.mock('@/features/tts', () => ({
   usePlaybackRegistry: () => ({ setPageKey: () => {}, endPage: () => {} }),
+}));
+
+const workflowState = vi.hoisted(() => ({
+  workflowConfig: [] as WorkflowStep[],
+}));
+
+vi.mock('@/features/projects/hooks/useProjectWorkflow', () => ({
+  useProjectWorkflow: () => ({
+    workflowConfig: workflowState.workflowConfig,
+    getStageLabel: (s: string) => s,
+  }),
 }));
 
 vi.mock('@/features/bible/hooks/useSyncGlobalAiSetting', () => ({
@@ -562,7 +573,7 @@ describe('DraftingPage observer role mismatch (Approach 2)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('reconciles Project Manager arriving on /view route to /translation when chapter is in post-peer review stage', () => {
+  it('keeps Project Manager on /view route when chapter is in post-peer review stage', () => {
     routeState.activeRoute = 'view';
     match.loaderData = chapter({
       ...project,
@@ -587,13 +598,7 @@ describe('DraftingPage observer role mismatch (Approach 2)', () => {
 
     render(<DraftingPage />);
 
-    expect(mockNavigate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: '/translation/$bookId/$chapterNumber',
-        params: { bookId: 'GEN', chapterNumber: '1' },
-        replace: true,
-      })
-    );
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('shows Switch to Project Manager banner on /view route for Observer holding PM grant ONLY when stage is post-peer', () => {
@@ -780,7 +785,168 @@ describe('DraftingPage observer role mismatch (Approach 2)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('renders CrossOrgProjectPrompt instead of redirecting when project belongs to another organization', () => {
+  it('allows active Org Manager to remain on /translation route for post-peer chapter', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.ORG_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: null,
+            roleName: ROLES.ORG_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does NOT treat unresolved numeric stage IDs as post-peer for Project Manager', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '17' as ChapterAssignmentStatus,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('treats resolved custom post-peer numeric stage ID as post-peer while keeping numeric Peer Check read-only', () => {
+    workflowState.workflowConfig = [
+      { id: ChapterAssignmentStatus.NOT_STARTED, label: 'Not Started', stageId: 10 },
+      { id: ChapterAssignmentStatus.DRAFT, label: 'Draft', stageId: 15 },
+      { id: ChapterAssignmentStatus.PEER_CHECK, label: 'Peer Check', stageId: 17 },
+      { id: 'custom-stage', label: 'Custom Review', stageId: 25 },
+      { id: ChapterAssignmentStatus.COMPLETE, label: 'Complete', stageId: 30 },
+    ];
+    routeState.activeRoute = 'translation';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    // Numeric stage 17 (Peer Check) -> must redirect to /view
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '17' as ChapterAssignmentStatus,
+    });
+    const { unmount } = render(<DraftingPage />);
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        replace: true,
+      })
+    );
+    unmount();
+    mockNavigate.mockClear();
+
+    // Numeric stage 25 (Custom Review strictly between Peer Check and Complete) -> stays on /translation
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '25' as ChapterAssignmentStatus,
+    });
+    render(<DraftingPage />);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('treats navigating to another assignment on the same book/chapter as a new arrival', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterAssignmentId: 101,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    const { rerender } = render(<DraftingPage />);
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    // Move to a different assignment sharing the same GEN/1 path, now in DRAFT stage
+    match.loaderData = chapter({
+      ...project,
+      chapterAssignmentId: 102,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    rerender(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('redirects silently without removed-from-project error when user still holds grant in another org', () => {
+    workflowState.workflowConfig = [];
     routeState.activeRoute = 'translation';
     match.loaderData = chapter({
       ...project,
@@ -797,13 +963,11 @@ describe('DraftingPage observer role mismatch (Approach 2)', () => {
         grants: [
           {
             orgId: 100,
-            orgName: 'Alpha Org',
             projectId: 1,
             roleName: ROLES.PROJECT_TRANSLATOR,
           } as UserGrant,
           {
             orgId: 200,
-            orgName: 'Beta Org',
             projectId: 2,
             roleName: ROLES.PROJECT_MANAGER,
           } as UserGrant,
@@ -811,16 +975,9 @@ describe('DraftingPage observer role mismatch (Approach 2)', () => {
       } as unknown as UserDetail,
     });
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <DraftingPage />
-      </QueryClientProvider>
-    );
+    render(<DraftingPage />);
 
-    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockToast.error).not.toHaveBeenCalled();
-    expect(screen.getByRole('region', { name: 'Organization mismatch' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Switch to Alpha Org' })).toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith({ to: '/', replace: true });
   });
 });

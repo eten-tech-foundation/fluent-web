@@ -124,26 +124,6 @@ export function hasGrantForProject(
 }
 
 /**
- * Finds a grant for `projectId` belonging to an organization other than `activeOrgId`.
- * Prefers a project-specific grant over an org-level role so the owning org is matched accurately.
- */
-export function findCrossOrgProjectGrant(
-  grants: UserGrant[] | undefined,
-  activeOrgId: number | null | undefined,
-  projectId: number | string | null | undefined
-): UserGrant | null {
-  if (!grants || !projectId) return null;
-  const targetId = Number(projectId);
-  const otherOrgGrants = grants.filter(g => g.orgId !== activeOrgId && g.orgId != null);
-
-  return (
-    otherOrgGrants.find(g => g.projectId != null && Number(g.projectId) === targetId) ??
-    otherOrgGrants.find(g => g.projectId == null && ORG_LEVEL_ROLES.includes(g.roleName)) ??
-    null
-  );
-}
-
-/**
  * True if the user has any manager-level role in the active org.
  * Includes Project Manager — they have PROJECT_CREATE, USER_VIEW, etc.
  */

@@ -1,17 +1,20 @@
+import { useEffect, useMemo } from 'react';
+
 import { getRouteApi, useLocation, useNavigate } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 
-import { CrossOrgProjectPrompt } from '@/components/CrossOrgProjectPrompt';
 import { useOrganization } from '@/features/organizations/hooks/useOrganizations';
 import { useGetMilestones } from '@/features/projects/hooks/useMilestones';
 import { useProjectDetails } from '@/features/projects/hooks/useProjectDetails';
 import { useProjectBooks } from '@/features/projects/hooks/useProjectUnitBooks';
 import { useChapterAssignments } from '@/hooks/useChapterAssignment';
-import { useProjectOrgAccess } from '@/hooks/useProjectOrgAccess';
 import { useUsers } from '@/hooks/useUsers';
 import {
   canManageProject,
+  getActiveGrants,
   getActiveRoleGrants,
+  hasGrantForProject,
   isManager,
   isProjectManagerOnly,
   isSuperAdmin,
@@ -35,7 +38,35 @@ export const ProjectDetailWrapper: React.FC = () => {
 
   const location = useLocation();
   const userdetail = useAppStore(state => state.userdetail);
-  const { crossOrgGrant } = useProjectOrgAccess(projectId);
+  const setRoleChangeWarning = useAppStore(state => state.setRoleChangeWarning);
+  const isOrgSwitching = useAppStore(state => state.isOrgSwitching);
+  const activeGrants = getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId);
+  const targetProjectId = Number(projectId);
+
+  const hasProjectGrant = useMemo(() => {
+    if (!targetProjectId || !userdetail) return true;
+    return hasGrantForProject(activeGrants, targetProjectId);
+  }, [activeGrants, targetProjectId, userdetail]);
+
+  useEffect(() => {
+    if (isOrgSwitching) return;
+
+    if (targetProjectId && !hasProjectGrant) {
+      const stillHasGrantInAnyOrg = hasGrantForProject(userdetail?.grants ?? [], targetProjectId);
+      if (!stillHasGrantInAnyOrg) {
+        toast.error('You have been removed from this project.');
+      }
+      setRoleChangeWarning(false);
+      void navigate({ to: '/', replace: true });
+    }
+  }, [
+    hasProjectGrant,
+    targetProjectId,
+    navigate,
+    setRoleChangeWarning,
+    isOrgSwitching,
+    userdetail?.grants,
+  ]);
 
   // Same check the page uses to show the button, repeated here so `?modal=metadata`
   // typed straight into the URL cannot open the editor for a non-manager.
@@ -97,10 +128,6 @@ export const ProjectDetailWrapper: React.FC = () => {
       state: location.state,
     });
   };
-
-  if (crossOrgGrant) {
-    return <CrossOrgProjectPrompt targetGrant={crossOrgGrant} />;
-  }
 
   if (projectLoading) {
     return (

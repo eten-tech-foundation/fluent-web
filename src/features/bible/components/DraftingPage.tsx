@@ -2,16 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useMatch, useNavigate } from '@tanstack/react-router';
 import { Info, Loader, X } from 'lucide-react';
+import { toast } from 'sonner';
 
-import { CrossOrgProjectPrompt } from '@/components/CrossOrgProjectPrompt';
 import { AssistantConversationProvider } from '@/features/assistant/components/AssistantConversationProvider';
 import { useSyncGlobalAiSetting } from '@/features/bible/hooks/useSyncGlobalAiSetting';
 import { type translationLoader } from '@/features/bible/TranslationLoader';
-import { useProjectOrgAccess } from '@/hooks/useProjectOrgAccess';
+import { useProjectWorkflow } from '@/features/projects/hooks/useProjectWorkflow';
 import { useRefreshUserDetail } from '@/hooks/useRefreshUserDetail';
 import {
   getActiveGrants,
   getActiveRoleGrants,
+  hasGrantForProject,
   isManager,
   isObserver,
   ORG_LEVEL_ROLES,
@@ -120,8 +121,11 @@ const DraftingPage: React.FC = () => {
       ? (currentProjectItem ?? loaderData.projectItem)
       : undefined;
 
-  const activeGrants = getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId);
-  const activeRoleGrants = getActiveRoleGrants(userdetail);
+  const activeGrants = useMemo(
+    () => getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId),
+    [userdetail?.grants, userdetail?.lastActiveOrgId]
+  );
+  const activeRoleGrants = useMemo(() => getActiveRoleGrants(userdetail), [userdetail]);
   const targetProjectId = projectItem?.projectId;
 
   const isObserverForProject = useMemo(() => {
@@ -167,18 +171,37 @@ const DraftingPage: React.FC = () => {
     return isObserver(activeRoleGrants);
   }, [activeGrants, activeRoleGrants, targetProjectId, userdetail?.activeRoleName]);
 
-  const { hasProjectGrant, crossOrgGrant } = useProjectOrgAccess(targetProjectId);
+  const hasProjectGrant = useMemo(() => {
+    if (!targetProjectId || !userdetail) return true;
+    return hasGrantForProject(activeGrants, targetProjectId);
+  }, [activeGrants, targetProjectId, userdetail]);
+
+  const { workflowConfig } = useProjectWorkflow(targetProjectId ?? 0);
 
   const isPostPeer = useMemo(() => {
     if (!projectItem?.chapterStatus) return false;
     const statusStr = String(projectItem.chapterStatus);
+    if (workflowConfig.length > 0) {
+      const peerIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.PEER_CHECK);
+      const completeIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.COMPLETE);
+      const currentIdx = workflowConfig.findIndex(
+        s => s.id === statusStr || s.stageId?.toString() === statusStr
+      );
+      if (peerIdx !== -1 && completeIdx !== -1 && currentIdx !== -1) {
+        return currentIdx > peerIdx && currentIdx < completeIdx;
+      }
+    }
+    // Unresolved numeric stage IDs must not count as post-peer until workflowConfig resolves them.
+    if (/^\d+$/.test(statusStr)) {
+      return false;
+    }
     return (
       statusStr !== ChapterAssignmentStatus.NOT_STARTED &&
       statusStr !== ChapterAssignmentStatus.DRAFT &&
       statusStr !== ChapterAssignmentStatus.PEER_CHECK &&
       statusStr !== ChapterAssignmentStatus.COMPLETE
     );
-  }, [projectItem?.chapterStatus]);
+  }, [workflowConfig, projectItem?.chapterStatus]);
 
   const editingRole = useMemo(() => {
     if (!targetProjectId) return undefined;
@@ -204,11 +227,13 @@ const DraftingPage: React.FC = () => {
   }, [activeGrants, targetProjectId, isPostPeer]);
 
   const isAuthorizedActiveEditor = useMemo(() => {
+    if (isObserverForProject) return false;
     return (
       userdetail?.activeRoleName === ROLES.PROJECT_TRANSLATOR ||
-      (isPostPeer && userdetail?.activeRoleName === ROLES.PROJECT_MANAGER)
+      activeRoleGrants.some(g => g.roleName === ROLES.PROJECT_TRANSLATOR) ||
+      (isPostPeer && isManager(activeRoleGrants))
     );
-  }, [userdetail?.activeRoleName, isPostPeer]);
+  }, [userdetail?.activeRoleName, activeRoleGrants, isObserverForProject, isPostPeer]);
 
   // Observer view, explicit /view route, or non-editing role on /translation is read-only
   const isReadOnly = !!viewMatch || isObserverForProject || !isAuthorizedActiveEditor;
@@ -224,6 +249,11 @@ const DraftingPage: React.FC = () => {
     ? `/translation/${translationParams?.bookId ?? ''}/${translationParams?.chapterNumber ?? ''}`
     : viewMatch
       ? `/view/${viewParams?.bookId ?? ''}/${viewParams?.chapterNumber ?? ''}`
+      : null;
+
+  const currentArrivalKey =
+    currentRoutePath && projectItem?.chapterAssignmentId != null
+      ? `${currentRoutePath}:${projectItem.chapterAssignmentId}`
       : null;
 
   const lastHandledPathRef = useRef<string | null>(null);
@@ -244,7 +274,9 @@ const DraftingPage: React.FC = () => {
 
     if (bookId && chapterNumber) {
       const targetPath = `/translation/${bookId}/${chapterNumber}`;
-      lastHandledPathRef.current = targetPath;
+      if (projectItem?.chapterAssignmentId != null) {
+        lastHandledPathRef.current = `${targetPath}:${projectItem.chapterAssignmentId}`;
+      }
       void navigate({
         to: '/translation/$bookId/$chapterNumber',
         params: { bookId, chapterNumber },
@@ -270,12 +302,19 @@ const DraftingPage: React.FC = () => {
     if (isOrgSwitching) return;
 
     if (targetProjectId && !hasProjectGrant) {
+      const stillHasGrantInAnyOrg = hasGrantForProject(userdetail?.grants ?? [], targetProjectId);
+      if (!stillHasGrantInAnyOrg) {
+        toast.error('You have been removed from this project.');
+      }
+      setRoleChangeWarning(false);
+      void navigate({ to: '/', replace: true });
       return;
     }
 
-    const isNewRouteArrival = lastHandledPathRef.current !== currentRoutePath;
+    const isNewRouteArrival =
+      currentArrivalKey !== null && lastHandledPathRef.current !== currentArrivalKey;
 
-    // 1. Non-editing user (Observer, or PM on draft/peer-check stage) arrives on /translation/...:
+    // 1. Non-editing user (Observer, or Manager on draft/peer-check stage) arrives on /translation/...:
     // Reconcile to /view/... cleanly without leaving broken history or showing unwanted popups.
     if (
       isNewRouteArrival &&
@@ -285,7 +324,7 @@ const DraftingPage: React.FC = () => {
       const bookId = translationParams?.bookId ?? '';
       const chapterNumber = translationParams?.chapterNumber ?? '';
       const targetPath = `/view/${bookId}/${chapterNumber}`;
-      lastHandledPathRef.current = targetPath;
+      lastHandledPathRef.current = `${targetPath}:${projectItem?.chapterAssignmentId ?? ''}`;
       setRoleChangeWarning(false);
       if (translationParams?.bookId && translationParams.chapterNumber) {
         void navigate({
@@ -301,40 +340,14 @@ const DraftingPage: React.FC = () => {
       return;
     }
 
-    // 2. Project Manager arrives on /view/... on post-peer review stages:
-    // Reconcile to /translation/... so editing is unlocked immediately.
-    // Translators visiting /view/... stay on /view/... (e.g. non-assigned chapter or history).
-    if (
-      isNewRouteArrival &&
-      viewMatch &&
-      !isObserverForProject &&
-      isPostPeer &&
-      userdetail?.activeRoleName === ROLES.PROJECT_MANAGER
-    ) {
-      const bookId = viewParams?.bookId ?? '';
-      const chapterNumber = viewParams?.chapterNumber ?? '';
-      const targetPath = `/translation/${bookId}/${chapterNumber}`;
-      lastHandledPathRef.current = targetPath;
-      setRoleChangeWarning(false);
-      if (viewParams?.bookId && viewParams.chapterNumber) {
-        void navigate({
-          to: '/translation/$bookId/$chapterNumber',
-          params: { bookId: viewParams.bookId, chapterNumber: viewParams.chapterNumber },
-          search: prev => prev,
-          replace: true,
-        });
-      }
-      return;
+    if (currentArrivalKey) {
+      lastHandledPathRef.current = currentArrivalKey;
     }
 
-    if (currentRoutePath) {
-      lastHandledPathRef.current = currentRoutePath;
-    }
-
-    // 3. Observer or PM (on draft/peer-check) on /view/... who also holds an editing grant:
+    // 2. Observer or Manager (on draft/peer-check) on /view/... who also holds an editing grant:
     // Show non-intrusive banner allowing one-click switch to editing.
     const isReadOnlyRoleOnView =
-      isObserverForProject || (!isPostPeer && userdetail?.activeRoleName === ROLES.PROJECT_MANAGER);
+      isObserverForProject || (!isPostPeer && isManager(activeRoleGrants));
     if (viewMatch && isReadOnlyRoleOnView && editingRole) {
       setShowObserverBanner(true);
       setRoleChangeWarning(false);
@@ -342,24 +355,23 @@ const DraftingPage: React.FC = () => {
       setShowObserverBanner(false);
     }
   }, [
-    currentRoutePath,
+    currentArrivalKey,
     translationMatch,
     viewMatch,
     isObserverForProject,
     isAuthorizedActiveEditor,
-    userdetail?.activeRoleName,
+    activeRoleGrants,
     isPostPeer,
     editingRole,
     hasProjectGrant,
     targetProjectId,
+    projectItem?.chapterAssignmentId,
     navigate,
     setRoleChangeWarning,
     isOrgSwitching,
     userdetail?.grants,
     translationParams?.bookId,
     translationParams?.chapterNumber,
-    viewParams?.bookId,
-    viewParams?.chapterNumber,
   ]);
 
   useEffect(() => {
@@ -374,7 +386,7 @@ const DraftingPage: React.FC = () => {
     projectItem?.chapterAssignmentId,
     projectItem?.projectId,
     projectItem?.isAiEnabled,
-    isReadOnly || !!crossOrgGrant,
+    isReadOnly,
     projectItem
   );
 
@@ -387,8 +399,6 @@ const DraftingPage: React.FC = () => {
       <div className='flex h-screen items-center justify-center'>
         <Loader className='h-8 w-8 animate-spin' />
       </div>
-    ) : crossOrgGrant ? (
-      <CrossOrgProjectPrompt targetGrant={crossOrgGrant} />
     ) : (
       <DraftingAudioPageBoundary
         key={translationMatch ? 'translation' : 'view'}
