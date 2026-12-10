@@ -193,6 +193,7 @@
   "assign": "Assign",
   "bookSelectPlaceholder": "Book",
   "allBooksOption": "Books",
+  "selectAllChapters": "Select all chapters",
   "moreMilestoneActionsAriaLabel": "More milestone actions",
   "assignmentUpdatedSuccess": "Assignment updated successfully",
   "assignmentUpdateFailed": "Failed to assign user",

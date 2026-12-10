@@ -13,6 +13,20 @@ const { mockRoleLabels } = vi.hoisted(() => ({
   } as Record<string, string>,
 }));
 
+// Labels come from the shipped English locale, so the tests read what users see.
+vi.mock('react-i18next', async () => {
+  const { default: enCommon } = await import('../../../../public/locales/en/common.json');
+  const messages: Record<string, unknown> = enCommon;
+  return {
+    useTranslation: () => ({
+      t: (key: string) => {
+        const message = messages[key];
+        return typeof message === 'string' ? message : key;
+      },
+    }),
+  };
+});
+
 vi.mock('@/features/projects/hooks/useProjectWorkflow', () => ({
   useProjectWorkflow: vi.fn(() => ({
     workflowSteps: [],
@@ -59,6 +73,7 @@ describe('ChapterAssignmentsTable', () => {
     isRowActionsDisabled: false,
     onRowClick: vi.fn(),
     onCheckboxChange: vi.fn(),
+    onSelectAllChange: vi.fn(),
   };
 
   it('renders conflict indicator icon for PM when chapter has conflict', () => {
@@ -138,13 +153,112 @@ describe('ChapterAssignmentsTable', () => {
     expect(screen.getByText('Jane Doe')).toBeInTheDocument();
   });
 
-  it('renders row selection checkboxes and select column when isManager is true', () => {
+  it('renders the row selection checkboxes and the select all checkbox when isManager is true', () => {
     renderWithProviders(
       <ChapterAssignmentsTable {...defaultProps} assignments={[mockAssignment]} isManager={true} />
     );
 
-    expect(screen.getByRole('checkbox')).toBeInTheDocument();
-    expect(screen.getByText('Select')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getByRole('checkbox', { name: 'Select all chapters' })).toBeInTheDocument();
+  });
+
+  describe('select all (#658)', () => {
+    const chapter = (
+      assignmentId: number,
+      bookId: number,
+      bookNameEng: string,
+      chapterNumber: number
+    ): ChapterAssignmentProgress => ({
+      ...mockAssignment,
+      assignmentId,
+      bookId,
+      bookNameEng,
+      chapterNumber,
+    });
+
+    // Out of order on purpose: the table shows Genesis 1, Psalms 1, Psalms 2.
+    const shown = [
+      chapter(203, 19, 'Psalms', 2),
+      chapter(201, 1, 'Genesis', 1),
+      chapter(202, 19, 'Psalms', 1),
+    ];
+    const inTableOrder = [201, 202, 203];
+
+    const renderSelection = (selectedAssignments: number[], isRowActionsDisabled = false) => {
+      const onSelectAllChange = vi.fn();
+      const result = renderWithProviders(
+        <ChapterAssignmentsTable
+          {...defaultProps}
+          assignments={shown}
+          isRowActionsDisabled={isRowActionsDisabled}
+          selectedAssignments={selectedAssignments}
+          onSelectAllChange={onSelectAllChange}
+        />
+      );
+      const selectAll = screen.getByRole('checkbox', { name: 'Select all chapters' });
+      return { ...result, onSelectAllChange, selectAll };
+    };
+
+    it('shows no select all checkbox to someone who is not a manager', () => {
+      renderWithProviders(
+        <ChapterAssignmentsTable {...defaultProps} assignments={shown} isManager={false} />
+      );
+
+      expect(
+        screen.queryByRole('checkbox', { name: 'Select all chapters' })
+      ).not.toBeInTheDocument();
+    });
+
+    // A selected chapter the table doesn't show (999) never counts.
+    it.each([
+      ['unchecked with nothing selected', [], 'false'],
+      ['partial with some of the shown chapters selected', [202], 'mixed'],
+      ['checked with every shown chapter selected', [203, 201, 202], 'true'],
+      ['unchecked when only a chapter the table does not show is selected', [999], 'false'],
+      [
+        'checked when the shown chapters and one it does not show are selected',
+        [201, 202, 203, 999],
+        'true',
+      ],
+    ])('is %s', (_, selected, ariaChecked) => {
+      const { selectAll } = renderSelection(selected);
+
+      expect(selectAll).toHaveAttribute('aria-checked', ariaChecked);
+    });
+
+    it('draws a dash, not a check, while some of the shown chapters are selected', () => {
+      const { selectAll } = renderSelection([202]);
+
+      expect(selectAll.querySelector('svg.lucide-minus')).toBeInTheDocument();
+      expect(selectAll.querySelector('svg.lucide-check')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['nothing', []],
+      ['some', [202]],
+    ])('selects every shown chapter, in table order, when %s is selected', async (_, selected) => {
+      const { user, onSelectAllChange, selectAll } = renderSelection(selected);
+
+      await user.click(selectAll);
+
+      expect(onSelectAllChange).toHaveBeenCalledExactlyOnceWith(inTableOrder, true);
+    });
+
+    it('clears the shown chapters when every one of them is selected', async () => {
+      const { user, onSelectAllChange, selectAll } = renderSelection([201, 202, 203]);
+
+      await user.click(selectAll);
+
+      expect(onSelectAllChange).toHaveBeenCalledExactlyOnceWith(inTableOrder, false);
+    });
+
+    it('is disabled while the row checkboxes are', async () => {
+      const { user, onSelectAllChange, selectAll } = renderSelection([], true);
+
+      expect(selectAll).toBeDisabled();
+      await user.click(selectAll.closest('th')!);
+      expect(onSelectAllChange).not.toHaveBeenCalled();
+    });
   });
 
   it('renders long workflow stage names in headers with truncation classes and shrink-0 on sort icon', async () => {
