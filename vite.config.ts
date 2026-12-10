@@ -56,6 +56,10 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       execArgv: ['--no-experimental-webstorage'],
+      // Local runs share the machine with Docker, the IDE and a browser. Uncapped, vitest starts
+      // cores-1 workers, which pegs an 8-core/16 GB laptop for the whole run. CI runners are
+      // dedicated, so they keep the default.
+      maxWorkers: process.env.CI ? undefined : '50%',
       setupFiles: ['./src/test/setup.ts'],
       // Dummy values so src/lib/config.ts env validation passes under vitest. Feature flags are
       // pinned off: vitest also reads the developer's .env, and a flag left on there silently
