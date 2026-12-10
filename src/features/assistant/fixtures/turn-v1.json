@@ -117,7 +117,9 @@
       "projectionDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       "outputDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
       "sequence": 1,
-      "complete": false
+      "complete": false,
+      "outputDigestAlgorithm": "sha256-utf16le-v1",
+      "shareable": true
     }
   ],
   "scenarios": [

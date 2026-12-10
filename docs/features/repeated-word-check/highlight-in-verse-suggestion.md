@@ -1,6 +1,9 @@
 # Highlight Repeated Words in Verse Text — Design Options & Recommendation
 
-**Status:** Proposal / decision-requested. Docs-only. No implementation yet.
+**Status:** Superseded. The rich text editor in Pericope View and Chapter View now underlines
+repeated words ([#651](https://github.com/eten-tech-foundation/fluent-web/issues/651)); see
+[`design.md`](design.md). Verse View keeps its textarea and shows none. The options below are the
+original analysis.
 **Type:** Follow-on to the Repeated Word Check UI (cards
 [fluent-web#277](https://github.com/eten-tech-foundation/fluent-web/issues/277) /
 [fluent-web#278](https://github.com/eten-tech-foundation/fluent-web/issues/278)), which

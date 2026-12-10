@@ -50,6 +50,20 @@ describe('active verse range', () => {
     document.body.append(outside);
     expect(activeVerseRange(editor, focus(outside))).toBeNull();
   });
+  it('gives the point right after an empty verse number to that verse, not the next one', () => {
+    // An empty verse is only its number, so a click on it leaves the caret between that number
+    // and the next one, the very point where the next number starts (#648).
+    const editor = document.createElement('div');
+    editor.innerHTML =
+      '<p><span data-marker="v" class="verse" data-number="4">4</span><span data-marker="v" class="verse" data-number="5">5</span><span>Fifth.</span></p>';
+    document.body.append(editor);
+    const paragraph = editor.firstChild!;
+
+    const empty = activeVerseRange(editor, focus(paragraph, 1))!;
+    expect(empty.verse).toBe('4');
+    expect(empty.range.toString()).toBe('4');
+    expect(activeVerseRange(editor, focus(paragraph, 2))?.range.toString()).toBe('5Fifth.');
+  });
   it('follows the focus end of backwards selections without changing the selection', () => {
     const editor = fixture();
     const first = editor.querySelector('[data-number="1"]')!.nextSibling!.firstChild!;

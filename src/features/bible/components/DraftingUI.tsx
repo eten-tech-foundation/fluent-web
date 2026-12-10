@@ -47,6 +47,7 @@ import {
 import { formatVerseRef, parseVerseRef } from '@/features/bible/lib/verse-ref';
 import { type OccurrenceRules } from '@/features/checks/checks.types';
 import { ChecksPanel } from '@/features/checks/components/ChecksPanel';
+import { useRepeatedWordHighlights } from '@/features/checks/hooks/useRepeatedWordHighlights';
 import { useRepeatedWordsCheck } from '@/features/checks/hooks/useRepeatedWordsCheck';
 import { useResolvedFindings } from '@/features/checks/hooks/useResolvedFindings';
 import { useSuppressions } from '@/features/checks/hooks/useSuppressions';
@@ -55,6 +56,11 @@ import { useProjectWorkflow } from '@/features/projects/hooks/useProjectWorkflow
 import { type BibleVerse } from '@/features/resources/hooks/hooks';
 import { useReferenceChapterTexts } from '@/features/resources/hooks/useReferenceChapterTexts';
 import { isValidHeadingText } from '@/features/rte/lib/heading-markers';
+import {
+  NO_REPEATED_WORDS,
+  RepeatedWordsContext,
+  type RepeatedWordsContextValue,
+} from '@/features/rte/lib/repeated-words-context';
 import {
   RecordedNoticeDialog,
   ServerTtsEngine,
@@ -534,6 +540,37 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
   // referentially stable per settled result, so this reference only changes
   // when new findings do.
   const verseTextBySntId = checkQuery.data?.verseTextBySntId ?? EMPTY_VERSE_TEXT_SNAPSHOT;
+
+  // The same findings and cascade as the panel, as words for the rich text editors to underline
+  // (#651). Read-only views never run the check, so they have nothing to underline.
+  const repeatedWordHighlights = useRepeatedWordHighlights(
+    resolved,
+    verseTextBySntId,
+    projectItem.bookCode,
+    projectItem.chapterNumber
+  );
+  // Their right-click menu offers the panel's own fixes (#652).
+  const repeatedWords = useMemo<RepeatedWordsContextValue>(
+    () =>
+      checksEnabled && !readOnly
+        ? {
+            highlights: repeatedWordHighlights,
+            actions: {
+              ignoreHere,
+              ignoreEverywhere,
+              canIgnoreEverywhere: globalIgnoresAvailable,
+            },
+          }
+        : NO_REPEATED_WORDS,
+    [
+      checksEnabled,
+      readOnly,
+      repeatedWordHighlights,
+      ignoreHere,
+      ignoreEverywhere,
+      globalIgnoresAvailable,
+    ]
+  );
 
   // Active-finding count drives both notification dots; computed once here and
   // threaded to the tab and the closed-panel toggle button (S5, §6.4). When the
@@ -1507,29 +1544,31 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                 </div>
               }
             >
-              <DraftingChapterView
-                activeAudioVerseRef={ttsEnabled ? tts.activeVerseRef : null}
-                activeBibleTabId={activeBibleTabId}
-                bibleContentError={bibleContentError}
-                bibleContentLoading={bibleContentLoading}
-                bibleVerseMap={bibleVerseMap}
-                chapterVerseRefs={chapterVerseRefs}
-                handleActiveVerseChange={handleActiveVerseChange}
-                handleTextChange={handleTextChangeWithTracking}
-                outlined={showResources}
-                playback={ttsPericopeGridProps}
-                projectItem={projectItem}
-                readOnly={readOnly}
-                resourceBibleTab={resourceBibleTab}
-                selectedPanel={selectedPanel}
-                sourceVerseRefs={chapterSourceVerseRefs}
-                sourceVerses={sourceVerses}
-                sourceViewportRef={chapterSourceViewportRef}
-                verses={verses}
-                onBibleTabClose={handleBibleTabClose}
-                onBibleTabSelect={handleBibleTabSelect}
-                onPlayerMounted={setChapterPlayerMounted}
-              />
+              <RepeatedWordsContext.Provider value={repeatedWords}>
+                <DraftingChapterView
+                  activeAudioVerseRef={ttsEnabled ? tts.activeVerseRef : null}
+                  activeBibleTabId={activeBibleTabId}
+                  bibleContentError={bibleContentError}
+                  bibleContentLoading={bibleContentLoading}
+                  bibleVerseMap={bibleVerseMap}
+                  chapterVerseRefs={chapterVerseRefs}
+                  handleActiveVerseChange={handleActiveVerseChange}
+                  handleTextChange={handleTextChangeWithTracking}
+                  outlined={showResources}
+                  playback={ttsPericopeGridProps}
+                  projectItem={projectItem}
+                  readOnly={readOnly}
+                  resourceBibleTab={resourceBibleTab}
+                  selectedPanel={selectedPanel}
+                  sourceVerseRefs={chapterSourceVerseRefs}
+                  sourceVerses={sourceVerses}
+                  sourceViewportRef={chapterSourceViewportRef}
+                  verses={verses}
+                  onBibleTabClose={handleBibleTabClose}
+                  onBibleTabSelect={handleBibleTabSelect}
+                  onPlayerMounted={setChapterPlayerMounted}
+                />
+              </RepeatedWordsContext.Provider>
             </Suspense>
           ) : (
             <div
@@ -1609,37 +1648,39 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                           <Loader2 className='text-muted-foreground h-8 w-8 animate-spin' />
                         </div>
                       ) : isPericopeMode && pericopes ? (
-                        <DraftingGridPericope
-                          activeVerseId={activeVerseId}
-                          aiSuggestions={aiSuggestions}
-                          bibleContentError={bibleContentError}
-                          bibleContentLoading={bibleContentLoading}
-                          bibleVerseMap={bibleVerseMap}
-                          caretRequest={caretRequest}
-                          contextChapters={pericopeContext.chapters}
-                          fullPericopes={fullPericopes}
-                          globalNextUntouchedVerse={globalNextUntouchedVerse}
-                          handleActiveVerseChange={handleActiveVerseChange}
-                          handleKeyDown={handleKeyDown}
-                          handleNextClick={handleNextClick}
-                          handleNextPericopeClick={handleNextPericopeClick}
-                          handleTextChange={handleTextChangeWithTracking}
-                          handleTitleChange={handleTitleChange}
-                          isAiActive={!!(projectItem.isAiEnabled && isDraft)}
-                          isAiThresholdMet={isAiThresholdMet ?? false}
-                          isTranslationComplete={isTranslationComplete}
-                          pericopes={pericopes}
-                          projectItem={projectItem}
-                          readOnly={readOnly}
-                          resourceBibleId={activeResourceBibleTab?.id}
-                          selectedPanel={selectedPanel}
-                          sourceVerses={sourceVerses}
-                          suggestionStatus={suggestionStatus}
-                          textareaRefs={textareaRefs}
-                          tts={ttsPericopeGridProps}
-                          verseRefs={verseRefs}
-                          verses={verses}
-                        />
+                        <RepeatedWordsContext.Provider value={repeatedWords}>
+                          <DraftingGridPericope
+                            activeVerseId={activeVerseId}
+                            aiSuggestions={aiSuggestions}
+                            bibleContentError={bibleContentError}
+                            bibleContentLoading={bibleContentLoading}
+                            bibleVerseMap={bibleVerseMap}
+                            caretRequest={caretRequest}
+                            contextChapters={pericopeContext.chapters}
+                            fullPericopes={fullPericopes}
+                            globalNextUntouchedVerse={globalNextUntouchedVerse}
+                            handleActiveVerseChange={handleActiveVerseChange}
+                            handleKeyDown={handleKeyDown}
+                            handleNextClick={handleNextClick}
+                            handleNextPericopeClick={handleNextPericopeClick}
+                            handleTextChange={handleTextChangeWithTracking}
+                            handleTitleChange={handleTitleChange}
+                            isAiActive={!!(projectItem.isAiEnabled && isDraft)}
+                            isAiThresholdMet={isAiThresholdMet ?? false}
+                            isTranslationComplete={isTranslationComplete}
+                            pericopes={pericopes}
+                            projectItem={projectItem}
+                            readOnly={readOnly}
+                            resourceBibleId={activeResourceBibleTab?.id}
+                            selectedPanel={selectedPanel}
+                            sourceVerses={sourceVerses}
+                            suggestionStatus={suggestionStatus}
+                            textareaRefs={textareaRefs}
+                            tts={ttsPericopeGridProps}
+                            verseRefs={verseRefs}
+                            verses={verses}
+                          />
+                        </RepeatedWordsContext.Provider>
                       ) : (
                         <DraftingGridVerse
                           activeVerseId={activeVerseId}

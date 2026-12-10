@@ -7,7 +7,15 @@ export function activeVerseRange(editor: HTMLElement, selection: Selection | nul
   return focus ? activeVerseRangeAt(editor, focus, selection.focusOffset) : null;
 }
 
-/** The verse around one point of the editor, or null in a heading or before the first verse. */
+/**
+ * The verse around one point of the editor, or null in a heading or before the first verse.
+ *
+ * Right after a verse number is that number's verse, even when the next number follows at once.
+ * An empty verse is only its number, so that is where a click on it leaves the caret, and where
+ * typing goes into it. The point is also where the next number starts, which the walk over the
+ * markers alone would count as the next verse. Editorial's scripture reference gives it to the
+ * empty verse too.
+ */
 export function activeVerseRangeAt(editor: HTMLElement, node: Node, offset: number) {
   if (!editor.contains(node)) return null;
   const element = elementAt(node);
@@ -17,12 +25,16 @@ export function activeVerseRangeAt(editor: HTMLElement, node: Node, offset: numb
     candidate =>
       candidate.matches(SCRIPTURE_MARKER_SELECTOR) || isHeadingMarker(candidate.dataset.marker)
   );
-  let start: HTMLElement | undefined;
-  for (const boundary of boundaries) {
-    const range = document.createRange();
-    range.selectNode(boundary);
-    if (range.comparePoint(node, offset) < 0) break;
-    start = boundary.matches(VERSE_MARKER_SELECTOR) ? boundary : undefined;
+  const before = node.childNodes[offset - 1];
+  let start =
+    before instanceof HTMLElement && before.matches(VERSE_MARKER_SELECTOR) ? before : undefined;
+  if (!start) {
+    for (const boundary of boundaries) {
+      const range = document.createRange();
+      range.selectNode(boundary);
+      if (range.comparePoint(node, offset) < 0) break;
+      start = boundary.matches(VERSE_MARKER_SELECTOR) ? boundary : undefined;
+    }
   }
   if (!start) return null;
 

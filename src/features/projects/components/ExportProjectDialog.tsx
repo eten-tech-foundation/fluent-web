@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { Loader2, TriangleAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,6 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useExportUsfm } from '@/features/projects/hooks/useExportUsfm';
+import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 import { Logger } from '@/lib/services/logger';
 
 interface Book {
@@ -33,6 +35,11 @@ interface Book {
 interface ExportProjectDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Radix's onCloseAutoFocus: moves focus as the dialog closes. Nothing on the page is a Radix
+   * trigger for this dialog, so without it focus falls to the page.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
   books: Book[];
   isLoading?: boolean;
   projectUnitId: number | null;
@@ -42,11 +49,13 @@ interface ExportProjectDialogProps {
 export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   books,
   isLoading = false,
   projectUnitId,
   projectName,
 }) => {
+  const { t } = useTranslation();
   const [selectedBooks, setSelectedBooks] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -115,7 +124,14 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
 
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export Failed');
+      // A request that got no answer says why in words, not the browser's "Failed to fetch" (#542).
+      setError(
+        err instanceof NetworkError
+          ? t(networkErrorKey())
+          : err instanceof Error
+            ? err.message
+            : 'Export Failed'
+      );
       Logger.logException(err, {
         context: 'Export failed',
         projectUnitId,
@@ -139,7 +155,10 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className='flex max-h-[80vh] flex-col sm:max-w-2xl'>
+      <DialogContent
+        className='flex max-h-[80vh] flex-col sm:max-w-2xl'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader className='flex-shrink-0'>
           <DialogTitle className='flex items-center justify-between'>Export Milestone</DialogTitle>
         </DialogHeader>

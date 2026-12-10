@@ -208,6 +208,61 @@ The rich text editor only mounts when `config.features.rtePericope` is on (see
   `src/features/bible/components/PericopeRteGroup.test.tsx` › "makes that verse the active one
   without scrolling the page", "leaves a pericope that is not the active one to the click (#479)"
   and "makes the pericope active, as a click does".
+- The pericope box outlines the verse the caret is in, as Chapter View does, so a click shows
+  which verse it picked and not only which pericope (#648). The outline
+  (`src/features/rte/components/ActiveVerseOutline.tsx`) is drawn beside the editor's content and
+  never reaches USJ; a read-only box draws none. The caret right after a verse number is in that
+  verse, even an empty one whose number sits right before the next: typing goes there, and
+  Editorial's scripture reference says so too. Tests:
+  `src/features/rte/lib/active-verse.test.ts` › "gives the point right after an empty verse number
+  to that verse, not the next one"; `src/features/rte/components/PericopeEditor.caret.test.tsx` ›
+  "outlines an empty verse whose number the caret follows, not the next number" and "outlines
+  nothing in a read-only box".
+- Repeated-word underlines (#651) are drawn in a layer beside the editor's content
+  (`src/features/rte/components/RepeatedWordUnderlines.tsx`), never as Editorial annotations, so
+  they never reach USJ, a saved verse, the USFM export or the undo history. Each flag's words are
+  followed through every change the editor commits with a character diff
+  (`RepeatedWordTracker`), so typing elsewhere in the verse never moves an underline onto a
+  neighbouring word, and an underline only ever covers one whole word: a word that can't be
+  followed exactly drops the flag until the next check. Following the words never throws, so it
+  can't hold up a save. `readVerseTexts` reads a verse off the DOM as the save path gets it from
+  the editor's USJ export (single spaces between character markers included; text of markers
+  the editor doesn't know is the one exception, carried like an edit). Only active
+  occurrences are underlined. Tests: `src/features/rte/components/RepeatedWordUnderlines.test.tsx`
+  › "underlines both words of each active flag, outside the editable text", "keeps each underline
+  on its words while the translator types before them" and "never holds up the save when
+  following the flags fails"; `src/features/rte/lib/repeated-word-tracker.test.ts` › "places
+  a check that lands after edits on both sides of the pair on the words alone";
+  `src/features/rte/lib/verse-text-dom.test.tsx` › "keeps the single spaces between character
+  markers that the saved text keeps".
+- A right-click on an underlined word opens the repeated-word menu (#652) only when nothing is
+  selected or the selection is on one or both words of that pair (a selection of only the space
+  or punctuation between them takes in neither word); anywhere else the event is left alone, so
+  the browser's own menu, with Copy and Paste, still shows, as it does if the menu fails to open.
+  Remove repeated word deletes through `applyUpdate` with a local delta at offsets read off USJ
+  (`usjVerseTexts`) and checked against the DOM, so it is one undo step and saves like any edit.
+  It puts the caret where the word starts before the delta, and deletes nothing if the editor
+  doesn't put it there; after the delta it checks the caret again, since at the start of a line
+  the delta can leave it at the top of the document (it does in jsdom; Chromium and Firefox kept
+  it on the line). So nothing stays selected and the next key
+  lands where the word was, never in the next word or before the chapter number. It scrolls
+  nothing, and in Pericope View it doesn't make the box active. It never merges paragraphs or
+  touches a verse number or a note, and it deletes nothing unless both words are still whole
+  and the same. After the delta it compares the document with the plan (this verse's text and
+  paragraph markers, the other verses, how many paragraphs and markers there are); a change
+  that differs is taken back with one undo, which stays on the redo stack. The menu closes when
+  the translator scrolls the text under it, not for a scroll already running at the
+  right-click. Tests: `src/features/rte/components/RepeatedWordContextMenu.test.tsx` › "leaves
+  the browser menu alone off the flagged words and for a selection past the pair", "leaves the
+  browser menu alone for a selection of only the space between the words", "Remove
+  repeated word deletes the second word and its space in one undo step", "leaves the caret
+  where the word was, so the next letter goes there" and "stays open through a scroll already
+  running when it opened, and closes on a new one";
+  `src/features/rte/lib/repeated-word-fixes.test.tsx` › "deletes nothing when letters were
+  typed against the second word since the check", "leaves the caret at the start of the line
+  when the word it removes started the line", "deletes nothing when the editor cannot put the
+  caret where the word starts" and "takes back a delta that merges two lines, though the words
+  read as planned".
 - Some code works around bugs in Editorial 0.8.15. Keep it, and check it in a real browser when
   you upgrade `@eten-tech-foundation/platform-editor`: undo and redo shortcuts
   (`src/features/rte/lib/history-shortcuts.ts`), copy and paste
@@ -341,14 +396,24 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   Tests: `src/features/projects/components/AssignProjectUser.test.tsx` › "renders extended warning
   banner copy when member has active assignments".
 - The repeated word check reruns after every successful save, because a counter that goes up
-  after each save is part of its query key. It doesn't poll. The request and response types in
+  after each save is part of its query key. It doesn't poll. While the new check runs, the panel
+  and the editor's underlines keep the result of the check that settled last, only when it
+  succeeded and the check kept running since (a failed check, or every verse emptied, leaves
+  nothing to keep). The key also holds a number for each visit to the page, so a visit never
+  gets an earlier visit's cached results, and a number that moves on whenever the check stops
+  (every verse emptied), so a stopped check shows no findings, even before the next save, and a
+  check that settles after the stop is never shown. The request and response types in
   `src/features/checks/checks.types.ts` are snake_case to match the AI-tools wire contract
   (the response is [fluent-ai](https://github.com/eten-tech-foundation/fluent-ai)'s envelope
   as-is), so don't rename them. The request sends the milestone's `project_unit_id`, not a project id: fluent-api works
   out the project and fills in fluent-ai's `project_id`/`project_name`
   ([fluent-api#420](https://github.com/eten-tech-foundation/fluent-api/issues/420)). Tests:
   `src/features/checks/hooks/useRepeatedWordsCheck.test.ts` › "re-runs the check when saveCounter
-  changes" and "sends the project unit id, never the project id (#420 regression)".
+  changes", "keeps the last findings while the check after an auto-save runs (#651)", "does not
+  bring back findings from before a failed check while the next one runs", "shows no findings
+  once every verse is emptied, before the next auto-save", "never shows a check that settles
+  after every verse was emptied", "never serves the results of an earlier visit to a new visit
+  of the chapter" and "sends the project unit id, never the project id (#420 regression)".
 - AI suggestions run only when AI is on, the chapter is in Draft and the page isn't read only. The
   page queues work (`queue-next` or `queue-pericopes`), then polls every 5 seconds, once for a verse
   and up to 12 times for a pericope (`src/features/bible/hooks/useAiSuggestions.ts`). Tests:
@@ -359,6 +424,21 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `src/features/bible/components/DraftingUI.test.tsx` › "preserves a title being typed while a
   suggestion is in flight" and "does not accept later human text after clearing an AI-filled
   verse".
+- A request that gets no answer says why in words, never with the browser's own text ("Failed to
+  fetch" in Chromium, "NetworkError when attempting to fetch resource." in Firefox).
+  `fetchOrNetworkError` in `src/lib/api-utils.ts` turns that failure into a `NetworkError`, and
+  `networkErrorKey` picks the message: `errorNoInternet` while the browser is offline
+  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone and the book metadata
+  dialog use them (#542). React Query holds a request while the browser is offline, so the export
+  and the metadata saves set `networkMode: 'always'`: they go out anyway and fail at once with that
+  message, and a failed save keeps the edit in its field. The book list keeps the default: offline
+  it shows `errorNoInternet` instead of saying there are no books, and it loads once the connection
+  is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser is offline
+  (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there is no
+  internet when it fails offline, instead of waiting or the browser error";
+  `src/features/projects/components/EditBookMetadataDialog.test.tsx` › "says there is no internet
+  when a save fails offline, and keeps the edit (#542)" and "says there is no internet rather than
+  no books when it opens offline, and lists them once back (#542)".
 
 ## Feature flags
 
@@ -382,3 +462,60 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   `config.features` in `src/lib/config.ts`. Vite inlines them, so each deploy is its own build
   (`.github/workflows/deploy.yml`). Tests pin them off in `vite.config.ts`, and a suite that needs
   one turns it on through `config.features`, not through the env.
+
+## Retractable Assistant answers
+
+`briefing_replace` and `turn_replace` atomically replace only the current assistant answer
+with full `markdown` and its next sequence plus an optional clean-lineage receipt. An empty replacement retracts
+provisional output. Earlier exchanges, the question and the composer draft remain unchanged.
+Operation/attempt fencing and interruption preserve the exact visible snapshot. Typed
+questions and suggested actions may both interrupt the initial briefing as soon as an authorized
+snapshot with continuation metadata exists, including a signed partial prefix while it streams. Submission pins that snapshot and fences later
+briefing replacements/completion; typed admission clears its draft, while suggested admission
+preserves the composer draft. Briefings without continuation metadata cannot authorize either submission origin; private snapshots with metadata may continue privately.
+Tests: `assistant.integrity.test.ts`, `assistant.turn.client.test.ts` and
+`assistant.conversation.test.ts`.
+
+The browser accepts answers up to the API's configurable emergency maximum of 32 MiB, with
+an approximate 256 MiB retained-content safeguard (content bytes plus per-event estimates, excluding actor receipts and transport envelopes); there is no answer character cap. The API defaults to
+8 MiB current answer and 64 MiB retained normalized stream, including discarded text. Frame
+and duration limits remain independent. `response_safety_limit` preserves partial output and
+shows localized incomplete-answer and deployment-administrator guidance, separate from input
+or context-size errors.
+
+Assistant append byte accounting scans only deltas, correcting split surrogate pairs; replacement
+recomputes size once. Receipts are opaque in Web; API requires the current incremental digest and
+clean-lineage markers. Legacy receipts cannot authorize shared publication. The shared emitted SSE-frame ceiling is 202,375,168 bytes:
+6 × the 32 MiB answer maximum for worst-case JSON escaping, plus 1 MiB for bounded metadata,
+receipts and the SSE envelope. It includes the terminating separator. The upstream BT frame
+ceiling (up to 8 MiB) is independent. HTTP JSON remains capped at 1 MiB. Fragment parsing scans
+only new chunks and assembles each complete frame once. Portable fixture `frame-v1.json` and
+`assistant.frame.test.ts` pin the contract; `assistant.work.test.ts` measures linear scanning for
+8 MiB briefing and follow-up streams without retaining all snapshots.
+
+Assistant sharing follows authenticated clean history. Normal Web sends `dont_cache: true` for typed
+input, retries and later buttons after typed/private ancestry. Private delivery and private cache hits
+provide no further shareable proof. API trusts false for the current question only with valid clean
+history; it deliberately does not parse output to prove a button click. Private history remains usable
+without historical receipt/catalog reconstruction. Cache identity is the exact provider input, output
+compatibility and epoch, independent of endpoint/artifact kind.
+
+Successor warming is one step per foreground/navigation activation. Arriving at a warmed pericope may
+warm its successor; background completion alone never recursively walks onward. Empty append deltas
+are skipped; state-changing replacements (including empty retractions) remain ordered and retained.
+
+## Focus
+
+- The three dialogs of the milestone ⋮ menu (Edit Book Metadata, Manage Books, Export Milestone)
+  put focus back on the ⋮ button when they close (`focusMenuButton` in
+  `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Radix gives focus back to a
+  dialog's own `DialogTrigger`, and these dialogs open from code (a URL param or component state),
+  so they have none: without `onCloseAutoFocus` focus falls to the page. This covers the milestone
+  menu only. Other dialogs that open from code don't do it yet. Tests:
+  `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
+  button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
+  Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
+  ?modal=export link closes". That file mocks Manage Books, so
+  `src/features/projects/components/ManageMilestoneBooksDialog.test.tsx` › "hands its
+  onCloseAutoFocus to the dialog, so the caller decides where focus goes on close" renders the real
+  dialog.

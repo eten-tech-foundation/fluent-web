@@ -16,7 +16,11 @@ interface Props {
   surfaceRef: RefObject<HTMLDivElement | null>;
   contentKey: string;
   readOnly: boolean;
-  onActiveVerseChange: (verseNumber: number | undefined) => void;
+  /**
+   * The outlined verse, after every redraw. Chapter View tracks its active verse with it; the
+   * pericope boxes report theirs from the selection's anchor instead (#624), so they leave it out.
+   */
+  onActiveVerseChange?: (verseNumber: number | undefined) => void;
 }
 
 interface Outline {
@@ -47,7 +51,7 @@ export function ActiveVerseOutline({
     const update = () => {
       frame = 0;
       const active = activeVerseRange(editor, document.getSelection());
-      onActiveVerseChange(active ? Number(active.verse) : undefined);
+      onActiveVerseChange?.(active ? Number(active.verse) : undefined);
       if (!active) {
         setOutline(null);
         return;

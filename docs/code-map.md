@@ -39,7 +39,7 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 
 ## Features
 
-- `src/features/assistant/`: passage briefings, suggested questions and temporary follow-up conversations in the drafting sidebar. `components/AssistantPanel.tsx` renders the pane; `assistant.conversation.ts` owns the in-memory thread across panel remounts; `assistant.navigation.ts` maps passage changes. Feature-root `assistant.client.ts`, `assistant.queries.ts` and `assistant.turn.client.ts` handle language discovery, briefings and turns. Web owns declarative action templates and local rendering/handlers; requests send the bounded catalog to API. Calls `GET /projects/:id/assistant/languages`, `POST /projects/:id/assistant/briefing` and `POST /projects/:id/assistant/turns`. The merged `assistant` flag gates queries and prefetch. The coordinated API [Working Passage Assistant proposal](https://github.com/eten-tech-foundation/fluent-api/blob/jel-working-passage-assistant-api/docs/features/ai-assistant-passage-briefing/proposal.md) describes the cross-layer behavior.
+- `src/features/assistant/`: passage briefings, suggested questions and temporary follow-up conversations in the drafting sidebar. `components/AssistantPanel.tsx` renders the pane; `assistant.conversation.ts` owns the in-memory thread across panel remounts; `assistant.navigation.ts` maps passage changes. Feature-root `assistant.client.ts`, `assistant.queries.ts` and `assistant.turn.client.ts` handle language discovery, briefings and turns. Web owns the generic declarative action transport, templates, parser and local handlers; only `suggested_question` is registered. Requests send the bounded catalog for guaranteed private generation, while shared-capable generation uses the API's canonical action definition. Calls `GET /projects/:id/assistant/languages`, `POST /projects/:id/assistant/briefing` and `POST /projects/:id/assistant/turns`. The merged `assistant` flag gates queries and prefetch. The coordinated API [Working Passage Assistant proposal](https://github.com/eten-tech-foundation/fluent-api/blob/main/docs/features/ai-assistant-passage-briefing/proposal.md) describes the cross-layer behavior.
 
 - `src/features/projects/`: the project list, project creation
   (`components/CreateProjectModal.tsx`), the project page and the milestone page. The project
@@ -67,7 +67,12 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
   `/translation` and `/view` routes both render it, and `/view` is read only.
 - `src/features/rte/`: the rich text editor built on platform-editor's `Editorial`, used by the
   chapter view and the pericope view. `lib/pericope-usj.ts` converts verse rows to USJ and back,
-  and `styles/` holds the editor CSS and fonts.
+  and `styles/` holds the editor CSS and fonts. `components/RepeatedWordUnderlines.tsx` draws the
+  repeated-word underlines beside the editor's content; `lib/repeated-word-tracker.ts` follows
+  them through edits and `lib/verse-text-dom.ts` finds a verse's words in the DOM.
+  `components/RepeatedWordContextMenu.tsx` opens the right-click menu on an underlined word
+  (`RepeatedWordMenu` in `src/features/checks/components/`), `lib/repeated-word-fixes.ts`
+  removes the repeated word and `lib/usj-verse-text.ts` finds a verse's words in USJ.
 - `src/features/pericopes/`: pericope boundaries for a chapter
   (`GET /projects/:projectId/pericopes/:bookCode/:chapter`) and the pericope sets offered when a
   project is created.
@@ -79,7 +84,10 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 - `src/features/checks/`: the repeated word check on the drafting page. `hooks/useRepeatedWordsCheck.ts`
   calls `POST /ai/tools/greek-room/repeated-words`, `hooks/useSuppressions.ts` keeps the findings a
   translator dismissed (`GET|PUT /self/settings` and the chapter's editor state) and
-  `components/ChecksPanel.tsx` shows the results. The runtime flag `repeatedWordCheck` turns it on.
+  `components/ChecksPanel.tsx` shows the results. `hooks/useRepeatedWordHighlights.ts` turns the
+  same findings into words for the rich text editor to underline, which `DraftingUI` passes down
+  through `RepeatedWordsContext` (`src/features/rte/lib/repeated-words-context.ts`). The runtime
+  flag `repeatedWordCheck` turns it on.
 - `src/features/tts/`: audio for the source and reference Bibles on the drafting page, with verse,
   pericope and chapter players and the Hide Audio setting. `resolver/` picks a recording or
   synthesized speech for each verse, and `resolver/licenceFence.ts` decides whether speech may be
@@ -129,5 +137,5 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 `docs/features/` holds the proposals, designs and plans behind most features. Some status lines
 there are out of date, so check the code before you rely on one. `docs/features/rte-poc/` and
 `docs/features/lynx-client-usfm-poc/` describe proofs of concept whose code isn't on `main`, and
-`docs/features/repeated-word-check/highlight-in-verse-suggestion.md` is a proposal that wasn't
-built.
+`docs/features/repeated-word-check/highlight-in-verse-suggestion.md` is a proposal that
+`docs/features/repeated-word-check/design.md` replaced.
