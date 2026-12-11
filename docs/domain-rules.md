@@ -437,17 +437,22 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   fetch" in Chromium, "NetworkError when attempting to fetch resource." in Firefox).
   `fetchOrNetworkError` in `src/lib/api-utils.ts` turns that failure into a `NetworkError`, and
   `networkErrorKey` picks the message: `errorNoInternet` while the browser is offline
-  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone and the book metadata
-  dialog use them (#542). React Query holds a request while the browser is offline, so the export
-  and the metadata saves set `networkMode: 'always'`: they go out anyway and fail at once with that
-  message, and a failed save keeps the edit in its field. The book list keeps the default: offline
-  it shows `errorNoInternet` instead of saying there are no books, and it loads once the connection
-  is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser is offline
-  (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there is no
-  internet when it fails offline, instead of waiting or the browser error";
+  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone, the book metadata
+  dialog and Manage Books use them (#542). React Query holds a request while the browser is
+  offline, so the export, the metadata saves and Manage Books' moves and removals set
+  `networkMode: 'always'`: they go out anyway and fail at once with that message. A failed save
+  keeps the edit in its field, and a failed move or removal leaves the book where it was, with a
+  toast that names the book and gives the message. The book lists of both dialogs keep the default:
+  offline they show `errorNoInternet` instead of saying there are no books, and they load once the
+  connection is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser
+  is offline (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there
+  is no internet when it fails offline, instead of waiting or the browser error";
   `src/features/projects/components/EditBookMetadataDialog.test.tsx` › "says there is no internet
   when a save fails offline, and keeps the edit (#542)" and "says there is no internet rather than
-  no books when it opens offline, and lists them once back (#542)".
+  no books when it opens offline, and lists them once back (#542)";
+  `src/features/projects/components/ManageMilestoneBooksDialog.network.test.tsx` › "says there is
+  no internet rather than no books when it opens offline, and lists them once back" and "says there
+  is no internet when a move fails offline, instead of spinning until the connection is back".
 
 ## Feature flags
 
