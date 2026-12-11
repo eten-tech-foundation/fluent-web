@@ -202,10 +202,14 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
         status !== ChapterAssignmentStatus.PEER_CHECK &&
         status !== ChapterAssignmentStatus.COMPLETE;
 
+      // Check if user is in Observer mode
+      const isObserver = userdetail.activeRoleName === ROLES.PROJECT_OBSERVER;
+
       const canEdit =
-        (isAssignedDrafter && status === ChapterAssignmentStatus.DRAFT) ||
-        (isAssignedPeerChecker && status === ChapterAssignmentStatus.PEER_CHECK) ||
-        isPostPeer;
+        !isObserver &&
+        ((isAssignedDrafter && status === ChapterAssignmentStatus.DRAFT) ||
+          (isAssignedPeerChecker && status === ChapterAssignmentStatus.PEER_CHECK) ||
+          isPostPeer);
 
       const route = canEdit
         ? '/translation/$bookId/$chapterNumber'

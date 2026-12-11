@@ -3,21 +3,64 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type SavePayload } from '@/features/bible/hooks/useBibleTextDebounce';
 import { useDrafting } from '@/features/bible/hooks/useDrafting';
-import { type DraftingUIProps, type ProjectItem, type UserDetail } from '@/lib/types';
+import { type WorkflowStep } from '@/features/projects/hooks/useProjectWorkflow';
+import {
+  ChapterAssignmentStatus,
+  type DraftingUIProps,
+  type ProjectItem,
+  ROLES,
+  type UserDetail,
+  type UserGrant,
+} from '@/lib/types';
 import { useAppStore } from '@/store/store';
 
 import DraftingPage from './DraftingPage';
 
+interface ToastActionOption {
+  label: string;
+  onClick: () => void;
+}
+
+interface ToastOptions {
+  id?: string;
+  duration?: number;
+  description?: string;
+  action?: ToastActionOption;
+  cancel?: ToastActionOption;
+}
+
+const routeState = vi.hoisted(() => ({
+  activeRoute: 'translation' as 'translation' | 'view',
+}));
 const match = vi.hoisted(() => ({
   loaderData: undefined as unknown,
+  params: { bookId: 'GEN', chapterNumber: '1' },
+}));
+const mockNavigate = vi.hoisted(() => vi.fn());
+const mockToast = vi.hoisted(() => ({
+  info: vi.fn<(message: string, options?: ToastOptions) => void>(),
+  error: vi.fn<(message: string) => void>(),
+  dismiss: vi.fn<(id?: string) => void>(),
 }));
 const saveVerse = vi.hoisted(() =>
   vi.fn<(assignmentId: number, sourceId: number, payload: SavePayload) => Promise<void>>()
 );
 
 vi.mock('@tanstack/react-router', () => ({
-  useMatch: ({ from }: { from: string }) => (from.includes('/translation/') ? match : undefined),
-  useNavigate: () => vi.fn(),
+  useMatch: ({ from }: { from: string }) => {
+    if (from.includes('/translation/')) {
+      return routeState.activeRoute === 'translation' ? match : undefined;
+    }
+    if (from.includes('/view/')) {
+      return routeState.activeRoute === 'view' ? match : undefined;
+    }
+    return undefined;
+  },
+  useNavigate: () => mockNavigate,
+}));
+
+vi.mock('sonner', () => ({
+  toast: mockToast,
 }));
 
 // The page refreshes the user's grants on mount (#511); these tests drive the store directly.
@@ -28,6 +71,17 @@ vi.mock('@/hooks/useRefreshUserDetail', () => ({
 // The audio page boundary only needs a registry to report the page to.
 vi.mock('@/features/tts', () => ({
   usePlaybackRegistry: () => ({ setPageKey: () => {}, endPage: () => {} }),
+}));
+
+const workflowState = vi.hoisted(() => ({
+  workflowConfig: [] as WorkflowStep[],
+}));
+
+vi.mock('@/features/projects/hooks/useProjectWorkflow', () => ({
+  useProjectWorkflow: () => ({
+    workflowConfig: workflowState.workflowConfig,
+    getStageLabel: (s: string) => s,
+  }),
 }));
 
 vi.mock('@/features/bible/hooks/useSyncGlobalAiSetting', () => ({
@@ -263,5 +317,667 @@ describe('DraftingPage chapter identity', () => {
       ])
     );
     expect(screen.getByLabelText('Translation')).toHaveValue('Second chapter');
+  });
+});
+
+describe('DraftingPage observer role mismatch (Approach 2)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    routeState.activeRoute = 'translation';
+    mockToast.info.mockReset();
+    mockToast.dismiss.mockReset();
+    mockToast.error.mockReset();
+    mockNavigate.mockReset();
+    match.loaderData = chapter();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('reconciles Observer arriving on /translation route to /view route with replace: true on back/forward navigation', () => {
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+    expect(useAppStore.getState().roleChangeWarning).toBe(false);
+  });
+
+  it('shows in-page banner on /view route when Observer holds editing grant, allowing one-click switch to Translator', () => {
+    routeState.activeRoute = 'view';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    // In-page alert banner is rendered without redundant "Switch to View Mode"
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to Translator' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to View Mode' })).not.toBeInTheDocument();
+
+    // Click "Switch to Translator"
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Translator' }));
+
+    expect(useAppStore.getState().userdetail?.activeRoleName).toBe(ROLES.PROJECT_TRANSLATOR);
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/translation/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('allows dismissing in-page banner using the dismiss button on /view route', () => {
+    routeState.activeRoute = 'view';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does NOT reconcile active Translator arriving on /view route to /translation route (stays in view mode)', () => {
+    routeState.activeRoute = 'view';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_TRANSLATOR,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(useAppStore.getState().roleChangeWarning).toBe(false);
+  });
+
+  it('does not re-reconcile route when role changes while user is already on the page', () => {
+    routeState.activeRoute = 'translation';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_TRANSLATOR,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    mockNavigate.mockClear();
+
+    // User switches role in UserMenu (store updates activeRoleName)
+    act(() => {
+      useAppStore.setState({
+        userdetail: {
+          ...useAppStore.getState().userdetail!,
+          activeRoleName: ROLES.PROJECT_OBSERVER,
+        },
+      });
+    });
+
+    // DraftingPage should NOT call navigate to /view - leaving router navigation to OrgSwitcher
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('does NOT reconcile Project Translator arriving on /view route to /translation (remains in view mode)', () => {
+    routeState.activeRoute = 'view';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_TRANSLATOR,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does NOT reconcile Project Manager arriving on /view route to /translation when chapter is in draft stage', () => {
+    routeState.activeRoute = 'view';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    // PM on a draft chapter must stay in view mode, not be reconciled to translation
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps Project Manager on /view route when chapter is in post-peer review stage', () => {
+    routeState.activeRoute = 'view';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows Switch to Project Manager banner on /view route for Observer holding PM grant ONLY when stage is post-peer', () => {
+    routeState.activeRoute = 'view';
+    // 1. When chapter is DRAFT, Observer with PM grant should NOT see Switch to PM banner
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    const { unmount } = render(<DraftingPage />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    unmount();
+
+    // 2. When chapter is post-peer (e.g. COMMUNITY_REVIEW), Observer with PM grant DOES see the banner
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    render(<DraftingPage />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to Project Manager' })).toBeInTheDocument();
+  });
+
+  it('reconciles Project Manager arriving on /translation route to /view when chapter is in draft stage', () => {
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('shows Switch to Translator banner on /view route for Project Manager holding Translator grant on draft chapter', () => {
+    routeState.activeRoute = 'view';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toBeInTheDocument();
+    expect(alert).toHaveTextContent('Project Manager mode');
+    expect(alert).toHaveTextContent('To edit this chapter, switch your active role to Translator.');
+
+    const switchBtn = screen.getByRole('button', { name: 'Switch to Translator' });
+    expect(switchBtn).toBeInTheDocument();
+
+    fireEvent.click(switchBtn);
+
+    expect(useAppStore.getState().userdetail?.activeRoleName).toBe(ROLES.PROJECT_TRANSLATOR);
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/translation/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('does NOT show banner on /view route for Project Manager on draft chapter when user has NO Translator grant', () => {
+    routeState.activeRoute = 'view';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('allows Project Manager to remain on /translation route when chapter is in post-peer review stage', () => {
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('allows active Org Manager to remain on /translation route for post-peer chapter', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.ORG_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: null,
+            roleName: ROLES.ORG_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does NOT treat unresolved numeric stage IDs as post-peer for Project Manager', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '17' as ChapterAssignmentStatus,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('treats resolved custom post-peer numeric stage ID as post-peer while keeping numeric Peer Check read-only', () => {
+    workflowState.workflowConfig = [
+      { id: ChapterAssignmentStatus.NOT_STARTED, label: 'Not Started', stageId: 10 },
+      { id: ChapterAssignmentStatus.DRAFT, label: 'Draft', stageId: 15 },
+      { id: ChapterAssignmentStatus.PEER_CHECK, label: 'Peer Check', stageId: 17 },
+      { id: 'custom-stage', label: 'Custom Review', stageId: 25 },
+      { id: ChapterAssignmentStatus.COMPLETE, label: 'Complete', stageId: 30 },
+    ];
+    routeState.activeRoute = 'translation';
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    // Numeric stage 17 (Peer Check) -> must redirect to /view
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '17' as ChapterAssignmentStatus,
+    });
+    const { unmount } = render(<DraftingPage />);
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        replace: true,
+      })
+    );
+    unmount();
+    mockNavigate.mockClear();
+
+    // Numeric stage 25 (Custom Review strictly between Peer Check and Complete) -> stays on /translation
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: '25' as ChapterAssignmentStatus,
+    });
+    render(<DraftingPage />);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('treats navigating to another assignment on the same book/chapter as a new arrival', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterAssignmentId: 101,
+      chapterStatus: ChapterAssignmentStatus.COMMUNITY_REVIEW,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    const { rerender } = render(<DraftingPage />);
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    // Move to a different assignment sharing the same GEN/1 path, now in DRAFT stage
+    match.loaderData = chapter({
+      ...project,
+      chapterAssignmentId: 102,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    rerender(<DraftingPage />);
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/view/$bookId/$chapterNumber',
+        params: { bookId: 'GEN', chapterNumber: '1' },
+        replace: true,
+      })
+    );
+  });
+
+  it('redirects silently without removed-from-project error when user still holds grant in another org', () => {
+    workflowState.workflowConfig = [];
+    routeState.activeRoute = 'translation';
+    match.loaderData = chapter({
+      ...project,
+      chapterStatus: ChapterAssignmentStatus.DRAFT,
+    });
+    useAppStore.setState({
+      roleChangeWarning: false,
+      currentProjectItem: null,
+      isOrgSwitching: false,
+      userdetail: {
+        id: 1,
+        activeRoleName: ROLES.PROJECT_MANAGER,
+        lastActiveOrgId: 200,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+          {
+            orgId: 200,
+            projectId: 2,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+      } as unknown as UserDetail,
+    });
+
+    render(<DraftingPage />);
+
+    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith({ to: '/', replace: true });
   });
 });

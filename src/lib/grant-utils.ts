@@ -119,7 +119,7 @@ export function hasGrantForProject(
   if (!projectId) return false;
   const targetId = Number(projectId);
   return activeGrants.some(g =>
-    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : g.projectId === targetId
+    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : Number(g.projectId) === targetId
   );
 }
 
@@ -167,7 +167,7 @@ export function isProjectManager(
   return activeGrants.some(g => {
     if (!MANAGER_ROLES.includes(g.roleName)) return false;
     if (g.projectId === null || g.projectId === undefined) return true;
-    return g.projectId === projectId || g.projectId === Number(projectId);
+    return Number(g.projectId) === Number(projectId);
   });
 }
 
