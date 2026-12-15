@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useFeatureFlag } from '@/features/flags';
 
 import {
+  assistantLanguagesQueryKey,
   passageBriefingQueryKey,
-  prefetchPassageBriefing,
+  useSuccessorBriefing,
   selectedPassageBriefingRequest,
   startPassageBriefingAttempt,
   useAssistantLanguages,
@@ -26,6 +27,7 @@ import {
   type AssistantGroundingChoice,
   type PassageBriefingBaseRequest,
   type PassageBriefingContext,
+  type PassageBriefingData,
   type PassageBriefingRequest,
 } from '../assistant.types';
 
@@ -90,7 +92,6 @@ export function AssistantPanel({
   const grounding = conversation.grounding;
   const setGrounding = (choice: AssistantGroundingChoice) =>
     owner.configure(outputLanguage, choice);
-  const touchedSuccessors = useRef(new Set<string>());
   const debouncedContext = useDebouncedContext(context);
 
   useEffect(() => {
@@ -129,21 +130,22 @@ export function AssistantPanel({
     [baseRequest, selectedAttempt]
   );
   const contextIsCurrent = sameContext(context, debouncedContext);
-  const briefing = usePassageBriefing(
-    queryClient,
-    request,
+  const showsBriefing =
     assistantEnabled &&
-      languageProject === context.projectId &&
-      contextReady &&
-      contextIsCurrent &&
-      !!languages.data &&
-      !languages.isError &&
-      outputLanguage !== '' &&
-      !selectedAttempt.cancelled &&
-      !conversation.pinned,
-    !conversation.pinned
+    languageProject === context.projectId &&
+    contextReady &&
+    contextIsCurrent &&
+    !!languages.data &&
+    !languages.isError &&
+    outputLanguage !== '' &&
+    !conversation.pinned;
+  const wantsBriefing = showsBriefing && !selectedAttempt.cancelled;
+  const briefing = usePassageBriefing(queryClient, request, wantsBriefing);
+  useSuccessorBriefing(
+    queryClient,
+    { ...baseRequest, ...nextContext },
+    wantsBriefing && !!nextContext && !request.ignoreCache && briefing.data?.phase === 'complete'
   );
-  const queryIdentity = JSON.stringify(request);
   useEffect(() => {
     if (!owner.consumeRefresh()) return;
     startPassageBriefingAttempt(queryClient, baseRequest, false);
@@ -155,8 +157,9 @@ export function AssistantPanel({
       request.outputLanguage === conversation.outputLanguage &&
       JSON.stringify(selectedPassageBriefingRequest(queryClient, baseRequest)) ===
         JSON.stringify(request)
-    )
+    ) {
       owner.observeBriefing(briefing.data ?? null, conversation.generation);
+    }
   }, [
     owner,
     briefing.data,
@@ -169,63 +172,63 @@ export function AssistantPanel({
     baseRequest,
     request,
   ]);
-  // Render the same signed snapshot that admission will freeze, including newly exposed widgets.
-  const displayedBriefing = conversation.pinned ?? conversation.briefing;
-
-  useEffect(() => {
-    if (
-      !assistantEnabled ||
-      conversation.pinned ||
-      briefing.data?.phase !== 'complete' ||
-      !contextIsCurrent ||
-      request.ignoreCache ||
-      nextContext === null ||
-      touchedSuccessors.current.has(queryIdentity)
-    )
-      return;
-    touchedSuccessors.current.add(queryIdentity);
-    const successorBase: PassageBriefingBaseRequest = {
-      ...nextContext,
-      outputLanguage,
-      grounding: diagnosticGrounding,
-      ignoreCache: storedIgnoreCache,
-    };
-    const successor: PassageBriefingRequest = selectedPassageBriefingRequest(
-      queryClient,
-      successorBase
-    );
-    if (successor.ignoreCache) return;
-    if (queryClient.getQueryState(passageBriefingQueryKey(successor))?.status === 'error') return;
-    void prefetchPassageBriefing(queryClient, successor, assistantEnabled);
-  }, [
-    assistantEnabled,
-    conversation.pinned,
-    briefing.data?.phase,
-    contextIsCurrent,
-    diagnosticGrounding,
-    nextContext,
-    outputLanguage,
-    queryClient,
-    queryIdentity,
-    request.ignoreCache,
-    storedIgnoreCache,
-  ]);
+  const current = conversation.pinned ?? conversation.briefing;
+  const previous =
+    !conversation.pinned && (!current || current.awaitingContent)
+      ? selectedAttempt.previous
+      : undefined;
+  const displayedBriefing = previous ?? current;
+  const languageKey = assistantLanguagesQueryKey(context.projectId, persistedLanguage);
+  const briefingNotice = selectedAttempt.cancelled
+    ? 'failed'
+    : recoveryNotice(briefing, briefing.data?.phase === 'streaming');
+  const languageNotice = showsBriefing && briefingNotice ? null : recoveryNotice(languages);
 
   const startAttempt = (forceFresh: boolean) => {
-    if (!assistantEnabled) return;
+    if (!assistantEnabled || !contextReady || !contextIsCurrent) return;
     if (forceFresh) {
       owner.reset();
+      owner.setDraft(conversation.draft);
       owner.consumeRefresh();
     }
-    startPassageBriefingAttempt(queryClient, baseRequest, forceFresh);
+    startPassageBriefingAttempt(queryClient, baseRequest, forceFresh, displayedBriefing);
+  };
+
+  const retryLanguages = () => {
+    const state = queryClient.getQueryState(languageKey);
+    if (assistantEnabled && state && (state.fetchStatus !== 'idle' || state.status === 'error'))
+      void languages.refetch({ cancelRefetch: false });
+  };
+
+  const retryBriefing = () => {
+    const live = selectedPassageBriefingRequest(queryClient, baseRequest);
+    if (!showsBriefing || live.attempt !== request.attempt || owner.getSnapshot().pinned) return;
+    const state = queryClient.getQueryState<PassageBriefingData>(passageBriefingQueryKey(live));
+    if (!state) return;
+    if (state.fetchStatus !== 'idle') {
+      void briefing.refetch({ cancelRefetch: false });
+    } else if (
+      selectedAttempt.cancelled ||
+      (state.status === 'error' &&
+        (live.ignoreCache ||
+          state.data?.phase === 'streaming' ||
+          (state.error instanceof AssistantBriefingError &&
+            state.error.replayBlockedBy === 'accepted_stream')))
+    ) {
+      // A terminal private or interrupted stream needs a distinct attempt. Selection is
+      // synchronous, so a second click before React commits cannot allocate another one.
+      startAttempt(false);
+    } else if (state.status === 'error') {
+      void briefing.refetch({ cancelRefetch: false });
+    }
   };
 
   const cacheHitWash =
     localForceOn &&
     contextReady &&
     contextIsCurrent &&
-    displayedBriefing?.phase === 'complete' &&
-    displayedBriefing.cacheHit;
+    current?.phase === 'complete' &&
+    current.cacheHit;
 
   return (
     <div
@@ -276,8 +279,8 @@ export function AssistantPanel({
           assistantEnabled &&
           contextReady &&
           contextIsCurrent &&
-          (!!languages.data || !!conversation.pinned) &&
-          !languages.isError
+          !previous &&
+          (!!languages.data || !!conversation.pinned)
         }
       >
         {(submit, questionsEnabled) => (
@@ -292,40 +295,16 @@ export function AssistantPanel({
                 {t('assistant.retryContext', 'Reload passage context')}
               </button>
             )}
-            {languages.isError && (
-              <div className='flex flex-wrap items-center gap-2' role='alert'>
-                <FailureMessage
-                  message={
-                    languages.error instanceof AssistantBriefingError &&
-                    languages.error.code === 'invalid_configuration'
-                      ? t(
-                          'assistant.failure.invalid_configuration',
-                          'Assistant configuration is invalid. Contact your administrator to check its language and service settings.'
-                        )
-                      : t(
-                          'assistant.languagesUnavailable',
-                          'Assistant languages are unavailable right now.'
-                        )
-                  }
-                />
-                {!(
-                  languages.error instanceof AssistantBriefingError &&
-                  languages.error.code === 'invalid_configuration'
-                ) && (
-                  <button
-                    className='text-destructive border-destructive shrink-0 rounded-md border px-2 py-1 text-sm'
-                    type='button'
-                    onClick={() => {
-                      if (assistantEnabled) void languages.refetch();
-                    }}
-                  >
-                    <RefreshCw aria-hidden='true' className='mr-1 inline size-4' />
-                    {t('assistant.retryLanguages', 'Retry languages')}
-                  </button>
-                )}
-              </div>
+            {assistantEnabled && languageNotice && (
+              <ResourceRecovery
+                key={JSON.stringify([languageKey, languageNotice])}
+                languages
+                error={languages.error}
+                notice={languageNotice}
+                onRetry={retryLanguages}
+              />
             )}
-            {!languages.isError &&
+            {assistantEnabled &&
               contextReady &&
               contextIsCurrent &&
               outputLanguage &&
@@ -337,7 +316,9 @@ export function AssistantPanel({
                 />
               )}
             {!conversation.pinned &&
-              !languages.isError &&
+              assistantEnabled &&
+              !languageNotice &&
+              !briefingNotice &&
               contextReady &&
               outputLanguage &&
               (!contextIsCurrent ||
@@ -347,32 +328,14 @@ export function AssistantPanel({
                   {t('assistant.preparing', 'Preparing this passage briefing…')}
                 </p>
               )}
-            {!conversation.pinned &&
-              contextReady &&
-              contextIsCurrent &&
-              (briefing.isError || selectedAttempt.cancelled) && (
-                <div className='flex flex-wrap items-center gap-2' role='alert'>
-                  <AssistantFailure
-                    error={
-                      briefing.error instanceof AssistantBriefingError
-                        ? briefing.error
-                        : new AssistantBriefingError('stream_incomplete', true)
-                    }
-                    operation='briefing'
-                  />
-                  {(!(briefing.error instanceof AssistantBriefingError) ||
-                    briefing.error.retryable) && (
-                    <button
-                      className='text-destructive border-destructive shrink-0 rounded-md border px-2 py-1 text-sm'
-                      type='button'
-                      onClick={() => startAttempt(false)}
-                    >
-                      <RefreshCw aria-hidden='true' className='mr-1 inline size-4' />
-                      {t('assistant.retry', 'Retry')}
-                    </button>
-                  )}
-                </div>
-              )}
+            {showsBriefing && briefingNotice && (
+              <ResourceRecovery
+                key={JSON.stringify([passageBriefingQueryKey(request), briefingNotice])}
+                error={briefing.error}
+                notice={briefingNotice}
+                onRetry={retryBriefing}
+              />
+            )}
           </>
         )}
       </AssistantConversationView>
@@ -385,7 +348,14 @@ export function AssistantPanel({
           <p className='mb-2 font-bold'>{t('assistant.debug', 'Assistant debug')}</p>
           <button
             className='border-input hover:bg-muted mb-3 w-full rounded-md border px-2 py-1.5 font-semibold'
-            disabled={!contextReady || !outputLanguage}
+            disabled={
+              !contextReady ||
+              !contextIsCurrent ||
+              !outputLanguage ||
+              !assistantEnabled ||
+              !languages.data ||
+              languages.isError
+            }
             type='button'
             onClick={() => startAttempt(true)}
           >
@@ -423,6 +393,73 @@ export function AssistantPanel({
   );
 }
 
-function FailureMessage({ message }: { message: string }) {
-  return <p className='text-destructive text-sm'>{message}</p>;
+type RecoveryNotice = 'paused' | 'retrying' | 'failed';
+
+function recoveryNotice(
+  query: Pick<UseQueryResult, 'fetchStatus' | 'failureReason' | 'isError'>,
+  streaming = false
+): RecoveryNotice | null {
+  if (query.fetchStatus === 'paused') return 'paused';
+  // A partial setQueryData preserves the preceding failureReason during a native retry.
+  if (query.fetchStatus === 'fetching')
+    return !streaming && query.failureReason ? 'retrying' : null;
+  return query.isError ? 'failed' : null;
+}
+
+function ResourceRecovery({
+  notice,
+  error,
+  languages = false,
+  onRetry,
+}: {
+  notice: RecoveryNotice;
+  error: Error | null;
+  languages?: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const [acknowledged, setAcknowledged] = useState(false);
+  const failure = error instanceof AssistantBriefingError ? error : null;
+  const terminal = notice === 'failed';
+  const retryable =
+    !terminal || (failure?.retryable !== false && failure?.code !== 'invalid_configuration');
+  let message;
+  if (notice === 'paused') {
+    message = acknowledged
+      ? t('assistant.stillOffline', 'Still offline. The request will resume when you reconnect.')
+      : t('assistant.offline', 'You’re offline. The request will resume when you reconnect.');
+  } else if (notice === 'retrying') {
+    message = acknowledged
+      ? t('assistant.retryInProgress', 'Retry already in progress.')
+      : t('assistant.retrying', 'The request failed. Retrying automatically…');
+  } else if (languages && failure?.code !== 'invalid_configuration') {
+    message = t('assistant.languagesUnavailable', 'Assistant languages are unavailable right now.');
+  }
+  return (
+    <div className='flex flex-wrap items-center gap-2' role={terminal ? 'alert' : 'status'}>
+      {message ? (
+        <p className='text-destructive text-sm'>{message}</p>
+      ) : (
+        <AssistantFailure
+          error={failure ?? new AssistantBriefingError('stream_incomplete', true)}
+          operation='briefing'
+        />
+      )}
+      {retryable && (
+        <button
+          className='text-destructive border-destructive shrink-0 rounded-md border px-2 py-1 text-sm'
+          type='button'
+          onClick={() => {
+            onRetry();
+            setAcknowledged(true);
+          }}
+        >
+          <RefreshCw aria-hidden='true' className='mr-1 inline size-4' />
+          {languages
+            ? t('assistant.retryLanguages', 'Retry languages')
+            : t('assistant.retry', 'Retry')}
+        </button>
+      )}
+    </div>
+  );
 }

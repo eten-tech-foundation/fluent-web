@@ -7,12 +7,14 @@ const ADMISSION_WAIT_MS = 120_000;
 export async function fetchWithAssistantAdmission(
   url: string,
   init: RequestInit,
-  delivery: AssistantDelivery
+  delivery: AssistantDelivery,
+  beforeRetry?: () => void
 ): Promise<Response> {
   const deadline = Date.now() + ADMISSION_WAIT_MS;
   let retry = 0;
   for (;;) {
     if (delivery.signal.aborted) throw new AssistantBriefingError('network_error', true);
+    if (retry > 0) beforeRetry?.();
     const response = await delivery.wait(fetch(url, init));
     delivery.activity();
     if (response.status !== 429) return response;

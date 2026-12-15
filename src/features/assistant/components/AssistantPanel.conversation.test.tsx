@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +111,7 @@ function start(controller: ReadableStreamDefaultController<Uint8Array>) {
 afterEach(() => {
   test.clickNewMacro = false;
   cleanup();
+  onlineManager.setOnline(true);
   for (const stream of streams.splice(0)) {
     try {
       stream.close();
@@ -121,6 +122,50 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('panel observes workspace-owned conversation', () => {
+  it('retains the exact signed prefix and new typing through an interrupted stream and reconnect', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const post = vi.fn();
+    server.use(
+      http.get(`${config.api.url}/projects/1/assistant/languages`, () =>
+        HttpResponse.json({
+          languages: [{ code: 'en', displayName: 'English' }],
+          defaultLanguage: 'en',
+          englishFallback: 'en',
+        })
+      ),
+      http.post(`${config.api.url}/projects/1/assistant/briefing`, () => {
+        post();
+        return new HttpResponse(
+          new ReadableStream<Uint8Array>({
+            start(value) {
+              controller = value;
+              start(value);
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      })
+    );
+    mount();
+    await screen.findByText('Frozen briefing');
+    const signed = test.owner!.getSnapshot().briefing;
+    expect(signed?.integrity?.prefix.receipt).toBe('receipt');
+    await act(async () => {
+      onlineManager.setOnline(false);
+      controller.close();
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not finish');
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Draft after interruption' },
+    });
+    await act(async () => onlineManager.setOnline(true));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(test.owner!.getSnapshot().briefing).toEqual(signed);
+    expect(screen.getByRole('textbox')).toHaveValue('Draft after interruption');
+    fireEvent.click(screen.getByRole('button', { name: 'Macro?' }));
+    expect(test.owner!.getSnapshot().pinned).toEqual(signed);
+    expect(test.owner!.getSnapshot().draft).toBe('Draft after interruption');
+  });
   it('freezes early source, detaches briefing observation, and never warms a successor from late completion', async () => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     let requests = 0;
