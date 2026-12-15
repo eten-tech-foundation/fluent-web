@@ -1,10 +1,11 @@
 # Licence message in audio settings
 
+> Delivery note: this notice ships with the complete licensing/reviewer release 1 and does not depend on the provider-resource expansion or contraction in releases 2 and 3. The task specification below retains its original phase, filing status and feature-branch instructions; current publication uses a team-owned branch into main.
+
 > **Status: FILED** — GitHub: [fluent-web#592](https://github.com/eten-tech-foundation/fluent-web/issues/592). Board: Fluent (#4) → `In Progress (Product)`.
 > Suggested labels: `enhancement`, `web-app`, `ready-for-agent` · QA path: `Full QA` · Priority: P1
 
-**Parent feature:** `tts-licence-ingestion` — design and plan live in
-[fluent-api `docs/features/tts-licence-ingestion/`](../../../../../fluent-api/docs/features/tts-licence-ingestion/design.md). Ticket WEB-1.
+**Parent feature:** [TTS licensing](https://github.com/eten-tech-foundation/fluent-api/issues/427), companion [Web #592](https://github.com/eten-tech-foundation/fluent-web/issues/592). The API release-1 PR describes the current delivery sequence.
 **Repo:** `fluent-web`.
 **Working branch:** `feat/tts-licence-ingestion` (in `fluent-web`). Work on that branch directly, or branch from it (`git switch -c <your-branch> origin/feat/tts-licence-ingestion`) and target your PR at it, so the plan, design and ADR context travel with the ticket. The feature branch merges to `main` once the phase's tickets are done.
 **Related:** fluent-api API-1 (until it runs, nearly every DBL Bible is `unknown`, so this message would show almost everywhere).
