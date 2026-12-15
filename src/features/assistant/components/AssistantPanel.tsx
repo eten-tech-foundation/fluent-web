@@ -184,13 +184,14 @@ export function AssistantPanel({
     : recoveryNotice(briefing, briefing.data?.phase === 'streaming');
   const languageNotice = showsBriefing && briefingNotice ? null : recoveryNotice(languages);
 
-  const startAttempt = (forceFresh: boolean) => {
+  const startAttempt = (action: 'forceFresh' | 'retry') => {
     if (!assistantEnabled || !contextReady || !contextIsCurrent) return;
-    if (forceFresh) {
+    if (action === 'forceFresh') {
       owner.reset();
       owner.setDraft(conversation.draft);
       owner.consumeRefresh();
     }
+    const forceFresh = action === 'forceFresh' || selectedAttempt.forceFresh;
     startPassageBriefingAttempt(queryClient, baseRequest, forceFresh, displayedBriefing);
   };
 
@@ -217,7 +218,7 @@ export function AssistantPanel({
     ) {
       // A terminal private or interrupted stream needs a distinct attempt. Selection is
       // synchronous, so a second click before React commits cannot allocate another one.
-      startAttempt(false);
+      startAttempt('retry');
     } else if (state.status === 'error') {
       void briefing.refetch({ cancelRefetch: false });
     }
@@ -357,7 +358,7 @@ export function AssistantPanel({
               languages.isError
             }
             type='button'
-            onClick={() => startAttempt(true)}
+            onClick={() => startAttempt('forceFresh')}
           >
             {t('assistant.forceFresh', 'Force fresh generation')}
           </button>

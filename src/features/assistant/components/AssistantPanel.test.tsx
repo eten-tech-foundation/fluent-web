@@ -231,6 +231,58 @@ describe('Assistant offline recovery', () => {
     }
   );
 
+  it('offers each Retry in turn when both paused requests fail independently', async () => {
+    const inventory = {
+      languages: [{ code: 'hi', displayName: 'Hindi' }],
+      defaultLanguage: 'hi',
+      englishFallback: 'hi',
+    };
+    const key = assistantLanguagesQueryKey(7, null);
+    client.setQueryData(key, inventory, { updatedAt: 1 });
+    const fail = () =>
+      HttpResponse.json({ code: 'malformed_upstream_response', retryable: true }, { status: 503 });
+    let gets = 0;
+    let posts = 0;
+    server.use(
+      http.get(`${api}/projects/7/assistant/languages`, () =>
+        ++gets === 1 ? fail() : HttpResponse.json(inventory)
+      ),
+      http.post(`${api}/projects/7/assistant/briefing`, () =>
+        ++posts === 1 ? fail() : stream('Recovered')
+      )
+    );
+    onlineManager.setOnline(false);
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(client.getQueryState(key)?.fetchStatus).toBe('paused');
+    expect(screen.queryByRole('button', { name: 'Retry languages' })).not.toBeInTheDocument();
+    await changeOnline(true);
+    const languagesRetry = await screen.findByRole('button', { name: 'Retry languages' });
+    await waitFor(() => expect(posts).toBe(1));
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    await userEvent.click(languagesRetry);
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect([gets, posts]).toEqual([2, 2]);
+  });
+
+  it('allows manual Retry when a rate limit exceeds the browser timer range', async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, () =>
+        ++calls === 1
+          ? HttpResponse.json({ retryAfter: 2_147_484 }, { status: 429 })
+          : stream('Recovered')
+      )
+    );
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(calls).toBe(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect(calls).toBe(2);
+  });
+
   it('retires offline language and passage selections while a draft survives reconnect', async () => {
     const requests: string[] = [];
     server.use(
@@ -257,14 +309,15 @@ describe('Assistant offline recovery', () => {
   });
 
   it.each([true, false])(
-    'keeps the previous answer and draft during Force fresh, never replays its failure (reconnect first: %s)',
+    'keeps Force fresh on explicit Retry without automatic replay (reconnect first: %s)',
     async reconnectFirst => {
       const requests: boolean[] = [];
       server.use(
         http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
           const body = (await request.json()) as { ignore_cache?: boolean };
           requests.push(!!body.ignore_cache);
-          return body.ignore_cache ? HttpResponse.error() : stream('Readable');
+          if (requests.length === 2) return HttpResponse.error();
+          return stream(body.ignore_cache ? 'Fresh answer' : 'Readable');
         })
       );
       render(pane(16, null, true), { wrapper: wrapper(client) });
@@ -296,7 +349,9 @@ describe('Assistant offline recovery', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
         await changeOnline(true);
       }
-      await waitFor(() => expect(requests).toEqual([false, true, false]));
+      expect(await screen.findByText('Fresh answer')).toBeVisible();
+      expect(requests).toEqual([false, true, true]);
+      expect(screen.getByRole('textbox')).toHaveValue('Draft');
       expect(
         selectedPassageBriefingRequest(client, {
           ...context,
@@ -1031,7 +1086,8 @@ describe('AssistantPanel', () => {
     expect(calls).toBe(3);
     expect(selectedPassageBriefingRequest(queryClient, baseRequest)).toMatchObject({
       attempt: 2,
-      ignoreCache: false,
+      ignoreCache: true,
+      persistentIgnoreCache: false,
     });
   });
 

@@ -22,11 +22,15 @@ import {
   type PassageBriefingRequest,
 } from './assistant.types';
 
+// Longer delays can overflow setTimeout and fire immediately.
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 function canReplay(error: unknown): boolean {
   if (error instanceof CancelledError || (error instanceof Error && error.name === 'AbortError'))
     return false;
   if (!(error instanceof AssistantBriefingError)) return true;
   if (!error.retryable || error.replayBlockedBy) return false;
+  if ((error.retryAfterSeconds ?? 0) * 1000 > MAX_TIMER_DELAY_MS) return false;
   switch (error.code) {
     case 'invalid_request':
     case 'invalid_configuration':

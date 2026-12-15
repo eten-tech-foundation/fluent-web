@@ -173,7 +173,14 @@ describe('Assistant resource recovery', () => {
     );
   });
 
+  it('honors the largest whole-second delay the browser can schedule', () => {
+    const error = new AssistantBriefingError('rate_limited', true, 2_147_483);
+    expect(ASSISTANT_QUERY_DEFAULTS.retry(0, error)).toBe(true);
+    expect(ASSISTANT_QUERY_DEFAULTS.retryDelay(0, error)).toBe(2_147_483_000);
+  });
+
   it.each([
+    new AssistantBriefingError('rate_limited', true, 2_147_484),
     new AssistantBriefingError('network_error', false),
     new AssistantBriefingError('generation_busy', true, 1, 'admission_exhausted'),
     new AssistantBriefingError('timed_out', true, undefined, 'accepted_stream'),
@@ -187,6 +194,7 @@ describe('Assistant resource recovery', () => {
     const useBriefing = () => usePassageBriefing(client, baseRequest, true);
     const view = renderHook(useBriefing, { wrapper });
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(client.getQueryState(passageBriefingQueryKey(baseRequest))?.status).toBe('error');
     onlineManager.setOnline(false);
     await act(async () => onlineManager.setOnline(true));
     view.unmount();
