@@ -203,7 +203,11 @@ export async function assistantResponseJson(
   let bytes = 0;
   try {
     for (;;) {
-      const pending = reader.read();
+      // A rejected read is a transport interruption. Decoding and parsing a completed
+      // response below can still fail independently as a protocol error.
+      const pending = reader.read().catch(() => {
+        throw new AssistantBriefingError('network_error', true);
+      });
       const { done, value } = delivery ? await delivery.wait(pending) : await pending;
       if (done) break;
       bytes += value.byteLength;
