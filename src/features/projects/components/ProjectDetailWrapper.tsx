@@ -15,6 +15,7 @@ import {
   getActiveGrants,
   getActiveRoleGrants,
   hasGrantForProject,
+  hasGrantForProjectInAnyOrg,
   isManager,
   isProjectManagerOnly,
   isSuperAdmin,
@@ -52,8 +53,12 @@ export const ProjectDetailWrapper: React.FC = () => {
     if (isOrgSwitching) return;
 
     if (targetProjectId && !hasProjectGrant) {
-      const stillHasGrantInAnyOrg = hasGrantForProject(userdetail?.grants ?? [], targetProjectId);
-      if (!stillHasGrantInAnyOrg) {
+      const stillHasGrant = hasGrantForProjectInAnyOrg(
+        userdetail?.grants,
+        targetProjectId,
+        project?.organization
+      );
+      if (!stillHasGrant) {
         toast.error('You have been removed from this project.');
       }
       setRoleChangeWarning(false);
@@ -66,6 +71,7 @@ export const ProjectDetailWrapper: React.FC = () => {
     setRoleChangeWarning,
     isOrgSwitching,
     userdetail?.grants,
+    project?.organization,
   ]);
 
   // Same check the page uses to show the button, repeated here so `?modal=metadata`

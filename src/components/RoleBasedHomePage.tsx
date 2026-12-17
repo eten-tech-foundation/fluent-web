@@ -35,17 +35,10 @@ export const RoleBasedHomePage = () => {
 
   const activeRoleGrant = getActiveRoleGrants({ ...userdetail, activeRoleName: effectiveRole });
 
-  const isManagerRole =
-    effectiveRole === ROLES.PROJECT_MANAGER ||
-    effectiveRole === ROLES.ORG_MANAGER ||
-    effectiveRole === ROLES.ORG_OWNER ||
-    effectiveRole === ROLES.SUPER_ADMIN ||
-    isManager(activeRoleGrant);
-
-  if (isManagerRole) {
+  if (isManager(activeRoleGrant)) {
     return <Navigate replace to='/projects' />;
   }
-  if (effectiveRole === ROLES.PROJECT_OBSERVER || isObserver(activeRoleGrant)) {
+  if (isObserver(activeRoleGrant)) {
     return <ObserverDashboard />;
   }
   if (isOrgMemberOnly(activeGrants)) {

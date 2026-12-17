@@ -32,12 +32,17 @@ vi.mock('@/hooks/useRefreshUserDetail', () => ({
 vi.mock('@/features/bible/hooks/useSyncGlobalAiSetting', () => ({
   useSyncGlobalAiSetting: vi.fn(),
 }));
-vi.mock('@/features/projects/hooks/useProjectWorkflow', () => ({
-  useProjectWorkflow: () => ({
-    workflowConfig: [],
-    getStageLabel: (s: string) => s,
-  }),
-}));
+vi.mock('@/features/projects/hooks/useProjectWorkflow', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    useProjectWorkflow: () => ({
+      workflowConfig: [],
+      isLoading: false,
+      getStageLabel: (s: string) => s,
+    }),
+  };
+});
 vi.mock('@/features/tts', () => ({
   usePlaybackRegistry: () => ({ setPageKey: () => {}, endPage: () => {} }),
 }));

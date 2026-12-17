@@ -109,19 +109,12 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ onAfterSelect }) => {
     if (roleName === undefined) return;
     const grants = userdetail.grants ?? [];
     const grantsForRole = grants.filter(g => g.orgId === orgId && g.roleName === roleName);
-    const isTargetManager =
-      roleName === ROLES.PROJECT_MANAGER ||
-      roleName === ROLES.ORG_MANAGER ||
-      roleName === ROLES.ORG_OWNER ||
-      roleName === ROLES.SUPER_ADMIN ||
-      isManager(grantsForRole);
-
     if (roleName === ROLES.SUPER_ADMIN) {
-      void navigate({ to: '/organizations' });
-    } else if (isTargetManager) {
-      void navigate({ to: '/projects' });
+      return navigate({ to: '/organizations' });
+    } else if (isManager(grantsForRole)) {
+      return navigate({ to: '/projects' });
     } else {
-      void navigate({ to: '/', search: {} });
+      return navigate({ to: '/', search: {} });
     }
   };
 
@@ -129,7 +122,7 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ onAfterSelect }) => {
     if (isOrgSwitching) return;
     setIsExpanded(false);
     if (targetOrgId === activeOrgId && targetRoleName === activeRoleName) {
-      navigateForRole(targetOrgId, targetRoleName);
+      await Promise.resolve(navigateForRole(targetOrgId, targetRoleName));
       onAfterSelect?.();
       return;
     }
@@ -157,7 +150,7 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ onAfterSelect }) => {
         activeRoleName: targetRoleName,
       });
 
-      navigateForRole(targetOrgId, targetRoleName);
+      await Promise.resolve(navigateForRole(targetOrgId, targetRoleName));
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['projects'] }),
         queryClient.invalidateQueries({ queryKey: ['user-projects'] }),
