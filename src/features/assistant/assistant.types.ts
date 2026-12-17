@@ -52,6 +52,8 @@ export interface PassageBriefingMetadata {
 export interface PassageBriefingData {
   source: string;
   phase: 'streaming' | 'complete';
+  /** Accepted SSE with no content or explicit replacement yet, distinct from a retraction. */
+  awaitingContent?: boolean;
   metadata: PassageBriefingMetadata | null;
   outputLanguage: string;
   /** True only when Fluent API explicitly reports a completed backend cache hit. */
@@ -78,7 +80,8 @@ export class AssistantBriefingError extends Error {
   constructor(
     public readonly code: AssistantFailureCode,
     public readonly retryable: boolean,
-    public readonly retryAfterSeconds?: number
+    public readonly retryAfterSeconds?: number,
+    public readonly replayBlockedBy?: 'accepted_stream' | 'admission_exhausted'
   ) {
     super(code);
     this.name = 'AssistantBriefingError';

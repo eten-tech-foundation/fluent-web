@@ -48,7 +48,7 @@ check here never replaces one in the API.
   the menu with only Export Milestone" and "shows only Export Milestone to a Project Manager of
   another project"; `src/features/projects/components/ChapterAssignmentsTable.test.tsx` › "hides
   row selection checkboxes and select column when isManager is false, and keeps drafter/checker
-  text".
+  text" and "shows no select all checkbox to someone who is not a manager".
 - A SuperAdmin reaches an organization's members and projects only from its page
   (`/organizations/$orgId`), on the Members and Projects tabs; the main menu has no Projects item
   for them. The Projects tab keeps the organization's projects out of `GET /projects`, which
@@ -82,7 +82,16 @@ check here never replaces one in the API.
   chapter's status still allows the change. `src/features/projects/components/AssignUsersDialog.tsx`
   locks the drafter from peer check on and the peer checker from community review on, and
   `src/features/projects/components/MilestoneDetailPage.tsx` only enables Assign when the project
-  has at least two translators. No test covers these.
+  has at least two translators. Tests for the locks:
+  `src/features/projects/components/MilestoneDetailPage.selectAll.test.tsx` › "includes a chapter
+  already in Peer Check, and the Assign dialog locks its pickers as for one checked by hand" and
+  the same case for Community Review. No test covers the two-translator rule.
+- Changing the Book filter on Milestone Detail clears the chapter selection, and the header
+  checkbox selects or clears only the chapters the table shows, so Assign never reaches a chapter
+  the filter hides (#658, `MilestoneDetailPage.tsx` and `ChapterAssignmentsTable.tsx`). Tests:
+  `src/features/projects/components/MilestoneDetailPage.selectAll.test.tsx` › "leaves no chapter
+  selected when the Book filter changes, so Assign cannot reach a hidden chapter" and "selects all
+  150 Psalms and nothing from another book with Psalms chosen in the Book filter".
 - The Users page only manages org-level roles. A role change goes to
   `PATCH /organizations/:orgId/users/:userId`, a profile change to `PATCH /users/:id`, and nobody
   can change their own role. Tests: `src/features/users/components/UsersWrapper.test.tsx` ›
@@ -428,17 +437,22 @@ The drafting page saves one verse at a time with `POST /translated-verses`
   fetch" in Chromium, "NetworkError when attempting to fetch resource." in Firefox).
   `fetchOrNetworkError` in `src/lib/api-utils.ts` turns that failure into a `NetworkError`, and
   `networkErrorKey` picks the message: `errorNoInternet` while the browser is offline
-  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone and the book metadata
-  dialog use them (#542). React Query holds a request while the browser is offline, so the export
-  and the metadata saves set `networkMode: 'always'`: they go out anyway and fail at once with that
-  message, and a failed save keeps the edit in its field. The book list keeps the default: offline
-  it shows `errorNoInternet` instead of saying there are no books, and it loads once the connection
-  is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser is offline
-  (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there is no
-  internet when it fails offline, instead of waiting or the browser error";
+  (`navigator.onLine`), `errorServerUnreachable` otherwise. Export Milestone, the book metadata
+  dialog and Manage Books use them (#542). React Query holds a request while the browser is
+  offline, so the export, the metadata saves and Manage Books' moves and removals set
+  `networkMode: 'always'`: they go out anyway and fail at once with that message. A failed save
+  keeps the edit in its field, and a failed move or removal leaves the book where it was, with a
+  toast that names the book and gives the message. The book lists of both dialogs keep the default:
+  offline they show `errorNoInternet` instead of saying there are no books, and they load once the
+  connection is back. Tests: `src/lib/api-utils.test.ts` › "blames the connection when the browser
+  is offline (#542)"; `src/features/projects/components/ExportProjectDialog.test.tsx` › "says there
+  is no internet when it fails offline, instead of waiting or the browser error";
   `src/features/projects/components/EditBookMetadataDialog.test.tsx` › "says there is no internet
   when a save fails offline, and keeps the edit (#542)" and "says there is no internet rather than
-  no books when it opens offline, and lists them once back (#542)".
+  no books when it opens offline, and lists them once back (#542)";
+  `src/features/projects/components/ManageMilestoneBooksDialog.network.test.tsx` › "says there is
+  no internet rather than no books when it opens offline, and lists them once back" and "says there
+  is no internet when a move fails offline, instead of spinning until the connection is back".
 
 ## Feature flags
 

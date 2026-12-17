@@ -25,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useBibleBooks } from '@/features/projects/hooks/useBibleBooks';
 import { bookDetailsQueryKey, useBookDetails } from '@/features/projects/hooks/useBookDetails';
 import { useGetMilestones, useUpdateMilestone } from '@/features/projects/hooks/useMilestones';
+import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 
 import { wrapMilestoneName } from './TruncatedText';
 
@@ -114,10 +115,25 @@ export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProp
   const [pendingBookId, setPendingBookId] = useState<number | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
 
-  const { data: books, isLoading: booksLoading } = useBookDetails(milestoneId, isOpen);
+  const {
+    data: books,
+    isLoading: booksLoading,
+    isPaused: booksPaused,
+    error: booksError,
+  } = useBookDetails(milestoneId, isOpen);
   const { data: bibleBooks } = useBibleBooks(isOpen ? sourceBibleId : null);
   const { data: milestones } = useGetMilestones(projectId);
   const updateMilestone = useUpdateMilestone(projectId);
+
+  // A request that got no answer says why in words, as in the other milestone dialogs (#542).
+  const booksErrorText = (error: Error): string =>
+    error instanceof NetworkError ? t(networkErrorKey()) : error.message;
+
+  /** A failed move or removal names the book, and says why when the request got no answer. */
+  const toastFailure = (title: string, error: unknown) => {
+    if (error instanceof NetworkError) toast.error(title, { description: t(networkErrorKey()) });
+    else toast.error(title);
+  };
 
   const audioByBookId = useMemo(() => {
     const map = new Map<number, boolean>();
@@ -142,8 +158,8 @@ export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProp
       });
       invalidateRelated();
       toast.success(t('milestoneBookMoved', { bookName }));
-    } catch {
-      toast.error(t('milestoneBookMoveFailed', { bookName }));
+    } catch (error) {
+      toastFailure(t('milestoneBookMoveFailed', { bookName }), error);
     } finally {
       setPendingBookId(null);
     }
@@ -159,8 +175,8 @@ export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProp
       await updateMilestone.mutateAsync({ id: milestoneId, removeBooks: [bookId] });
       invalidateRelated();
       toast.success(t('milestoneBookRemoved', { bookName }));
-    } catch {
-      toast.error(t('milestoneBookRemoveFailed', { bookName }));
+    } catch (error) {
+      toastFailure(t('milestoneBookRemoveFailed', { bookName }), error);
     } finally {
       setPendingBookId(null);
     }
@@ -186,6 +202,12 @@ export const ManageMilestoneBooksDialog: React.FC<ManageMilestoneBooksDialogProp
                   <Loader2 className='h-4 w-4 animate-spin' />
                   <span>{t('loadingBooks')}</span>
                 </div>
+              ) : booksPaused && !books ? (
+                // Offline, React Query holds the request and sends it once the connection is back,
+                // so there is nothing to list yet. Say why rather than "no books" (#542).
+                <p className='p-4 text-sm text-red-500'>{t('errorNoInternet')}</p>
+              ) : booksError ? (
+                <p className='p-4 text-sm text-red-500'>{booksErrorText(booksError)}</p>
               ) : !books || books.length === 0 ? (
                 <p className='text-muted-foreground p-4 text-sm'>{t('noBooksInMilestone')}</p>
               ) : (

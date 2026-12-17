@@ -1,3 +1,4 @@
+import { CancelledError } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { config } from '@/lib/config';
@@ -63,6 +64,12 @@ const errorSchema = z.object({
   retryable: z.boolean(),
   retryAfter: z.number().int().nonnegative().optional(),
 });
+// A malformed optional hint must not discard a denial or an exhausted admission.
+const httpErrorSchema = z.object({
+  code: errorSchema.shape.code.optional().catch(undefined),
+  retryable: errorSchema.shape.retryable.optional().catch(undefined),
+  retryAfter: errorSchema.shape.retryAfter.catch(undefined),
+});
 const streamEventSchema = z.discriminatedUnion('type', [
   startedSchema,
   deltaSchema,
@@ -106,23 +113,39 @@ export function buildPassageBriefingBody(request: PassageBriefingRequest): Recor
 
 async function responseFailure(
   response: Response,
-  delivery?: AssistantDelivery
+  delivery: AssistantDelivery,
+  admissionChecked = false
 ): Promise<AssistantBriefingError> {
-  let code = response.status === 429 ? 'rate_limited' : 'temporarily_unavailable';
-  let retryable = response.status >= 429;
+  // Keep the HTTP classification even if the optional details never arrive.
+  let code =
+    response.status === 429
+      ? 'rate_limited'
+      : response.status === 413
+        ? 'context_too_large'
+        : response.status === 400
+          ? 'invalid_request'
+          : 'temporarily_unavailable';
+  let retryable = response.status === 408 || response.status === 429 || response.status >= 500;
   let retryAfterSeconds: number | undefined;
   try {
-    const parsed = errorSchema
-      .pick({ code: true, retryable: true, retryAfter: true })
-      .parse(await assistantResponseJson(response, delivery));
-    code = parsed.code;
-    retryable = parsed.retryable;
+    const parsed = httpErrorSchema.parse(await assistantResponseJson(response, delivery));
+    code = parsed.code ?? code;
+    retryable = retryable && parsed.retryable !== false;
     retryAfterSeconds = parsed.retryAfter;
   } catch (failure) {
-    if (failure instanceof AssistantBriefingError && failure.code === 'timed_out') throw failure;
+    if (retryable && failure instanceof AssistantBriefingError && failure.code === 'timed_out')
+      throw failure;
     // Never surface an arbitrary server body or upstream/provider detail.
   }
-  return new AssistantBriefingError(normalizedFailure(code), retryable, retryAfterSeconds);
+  // Only the briefing POST passed through the bounded admission loop.
+  const exhausted =
+    admissionChecked && response.status === 429 && code === 'generation_busy' && retryable;
+  return new AssistantBriefingError(
+    normalizedFailure(code),
+    retryable,
+    retryAfterSeconds,
+    exhausted ? 'admission_exhausted' : undefined
+  );
 }
 
 export async function fetchAssistantLanguages(
@@ -240,9 +263,11 @@ function commitIntegrity(
 export async function streamPassageBriefing(
   request: PassageBriefingRequest,
   publish: (data: PassageBriefingData) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  beforeAdmissionRetry?: () => void
 ): Promise<PassageBriefingData> {
   const delivery = assistantDelivery(signal);
+  let accepted = false;
   try {
     let response: Response;
     try {
@@ -256,22 +281,25 @@ export async function streamPassageBriefing(
             body: JSON.stringify(buildPassageBriefingBody(request)),
             signal: delivery.signal,
           },
-          delivery
+          delivery,
+          beforeAdmissionRetry
         )
       );
       delivery.activity();
     } catch (error) {
-      if (error instanceof AssistantBriefingError) throw error;
+      if (error instanceof AssistantBriefingError || error instanceof CancelledError) throw error;
       throw new AssistantBriefingError('network_error', true);
     }
-    if (!response.ok) throw await delivery.wait(responseFailure(response, delivery));
+    if (!response.ok) throw await responseFailure(response, delivery, true);
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
       throw new AssistantBriefingError('malformed_upstream_response', true);
     }
 
+    accepted = true;
     let current: PassageBriefingData = {
       source: '',
       phase: 'streaming',
+      awaitingContent: true,
       metadata: null,
       outputLanguage: request.outputLanguage,
       cacheHit: false,
@@ -299,6 +327,8 @@ export async function streamPassageBriefing(
         if (!started) throw new AssistantBriefingError('malformed_upstream_response', true);
         current = {
           ...current,
+          awaitingContent:
+            current.awaitingContent && event.type === 'briefing_delta' && !event.delta,
           source: event.type === 'briefing_replace' ? event.markdown : current.source + event.delta,
         };
         const answerBytes =
@@ -328,7 +358,12 @@ export async function streamPassageBriefing(
           throw new AssistantBriefingError('malformed_upstream_response', true);
         }
         completed = true;
-        current = { ...current, phase: 'complete', cacheHit: event.cacheHit === true };
+        current = {
+          ...current,
+          phase: 'complete',
+          awaitingContent: false,
+          cacheHit: event.cacheHit === true,
+        };
       }
       current = commitIntegrity(current, event);
       // Completion becomes observable only after the stream closes cleanly. Until then a trailing
@@ -338,6 +373,16 @@ export async function streamPassageBriefing(
     if (current.phase !== 'complete') throw new AssistantBriefingError('stream_incomplete', true);
     publish(current);
     return current;
+  } catch (error) {
+    if (!accepted) throw error;
+    // Even a stream that delivered no frames or retracted its whole answer may have cost work.
+    const failure = error instanceof AssistantBriefingError ? error : malformedStream();
+    throw new AssistantBriefingError(
+      failure.code,
+      failure.retryable,
+      failure.retryAfterSeconds,
+      'accepted_stream'
+    );
   } finally {
     delivery.close();
   }

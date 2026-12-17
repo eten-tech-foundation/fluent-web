@@ -193,6 +193,7 @@
   "assign": "Assign",
   "bookSelectPlaceholder": "Book",
   "allBooksOption": "Books",
+  "selectAllChapters": "Select all chapters",
   "moreMilestoneActionsAriaLabel": "More milestone actions",
   "assignmentUpdatedSuccess": "Assignment updated successfully",
   "assignmentUpdateFailed": "Failed to assign user",
@@ -241,6 +242,10 @@
       "generation_busy": "Another Assistant request is still running. Please try again shortly."
     },
     "languagesUnavailable": "Assistant languages are unavailable right now.",
+    "offline": "You’re offline. The request will resume when you reconnect.",
+    "stillOffline": "Still offline. The request will resume when you reconnect.",
+    "retrying": "The request failed. Retrying automatically…",
+    "retryInProgress": "Retry already in progress.",
     "retryLanguages": "Retry languages",
     "preparing": "Preparing this passage briefing…",
     "retry": "Retry",

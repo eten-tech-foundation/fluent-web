@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { postJson, readErrorBody } from '@/lib/api-utils';
+import { fetchOrNetworkError, postJson, readErrorBody } from '@/lib/api-utils';
 import { config } from '@/lib/config';
 
 import {
@@ -106,12 +106,15 @@ const updateMilestone = async (
   id: number,
   input: UpdateMilestoneInput
 ): Promise<Milestone> => {
-  const res = await fetch(`${config.api.url}/projects/${projectId}/milestones/${id}`, {
-    method: 'PATCH',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const res = await fetchOrNetworkError(
+    `${config.api.url}/projects/${projectId}/milestones/${id}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
   if (!res.ok) throw new Error('Failed to update milestone');
   return (await res.json()) as Milestone;
 };
@@ -149,6 +152,10 @@ export const useUpdateMilestone = (projectId: string | number) => {
   return useMutation({
     mutationFn: ({ id, ...input }: { id: number } & UpdateMilestoneInput) =>
       updateMilestone(projectId, id, input),
+    // Offline, React Query would hold a move or removal until the connection came back: the book's
+    // row kept spinning with no word to the user, and the change went out later on its own. Sent
+    // now, it fails at once with a NetworkError and Manage Books says there is no internet (#542).
+    networkMode: 'always',
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: milestonesKey(projectId) });
     },

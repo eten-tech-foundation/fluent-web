@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, TriangleAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -32,6 +33,11 @@ interface ChapterAssignmentsTableProps {
   isRowActionsDisabled: boolean;
   onRowClick: (assignment: ChapterAssignmentProgress) => void;
   onCheckboxChange: (assignmentId: number, checked: boolean) => void;
+  /**
+   * The header checkbox (#658). Gets the chapters the table shows, in table order: `true` to
+   * select them all, `false` to clear them.
+   */
+  onSelectAllChange: (assignmentIds: number[], checked: boolean) => void;
 }
 
 type SortableColumn = 'book' | 'drafter' | 'peerChecker' | 'status';
@@ -136,7 +142,9 @@ export const ChapterAssignmentsTable: React.FC<ChapterAssignmentsTableProps> = (
   isRowActionsDisabled,
   onRowClick,
   onCheckboxChange,
+  onSelectAllChange,
 }) => {
+  const { t } = useTranslation();
   const { getStageLabel, getRoleLabel } = useProjectWorkflow(projectId);
   const drafterLabel = getRoleLabel('draft', 'Drafter');
   const peerCheckerLabel = getRoleLabel('peer_check', 'Peer Checker');
@@ -195,6 +203,25 @@ export const ChapterAssignmentsTable: React.FC<ChapterAssignmentsTableProps> = (
     });
   }, [assignments, sortColumn, sortDirection]);
 
+  // The header checkbox only looks at the chapters the table shows (#658).
+  const selectedIds = useMemo(() => new Set(selectedAssignments), [selectedAssignments]);
+  const shownIds = useMemo(
+    () => sortedAssignments.map(assignment => assignment.assignmentId),
+    [sortedAssignments]
+  );
+  const shownSelectedCount = shownIds.filter(id => selectedIds.has(id)).length;
+  const selectAllState =
+    shownSelectedCount === 0
+      ? false
+      : shownSelectedCount === shownIds.length
+        ? true
+        : 'indeterminate';
+
+  // Unchecked or partial, it selects every shown chapter; checked, it clears them.
+  const handleSelectAll = () => {
+    if (!isRowActionsDisabled) onSelectAllChange(shownIds, selectAllState !== true);
+  };
+
   return (
     <div className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border'>
       {isLoading ? (
@@ -217,8 +244,16 @@ export const ChapterAssignmentsTable: React.FC<ChapterAssignmentsTableProps> = (
               <TableHeader className='sticky top-0 z-10'>
                 <TableRow className='hover:bg-transparent'>
                   {isManager && (
-                    <TableHead className='w-12 px-3 py-2 md:px-4 md:py-2.5 lg:px-6 lg:py-3'>
-                      <span className='sr-only'>Select</span>
+                    // Like a row's checkbox cell, the whole cell is the click target.
+                    <TableHead
+                      className='w-12 cursor-pointer px-3 py-2 hover:bg-gray-100 md:px-4 md:py-2.5 lg:px-6 lg:py-3 dark:hover:bg-gray-700'
+                      onClick={handleSelectAll}
+                    >
+                      <Checkbox
+                        aria-label={t('selectAllChapters')}
+                        checked={selectAllState}
+                        disabled={isRowActionsDisabled}
+                      />
                     </TableHead>
                   )}
                   <SortableHeader
@@ -269,13 +304,13 @@ export const ChapterAssignmentsTable: React.FC<ChapterAssignmentsTableProps> = (
                           if (!isRowActionsDisabled) {
                             onCheckboxChange(
                               assignment.assignmentId,
-                              !selectedAssignments.includes(assignment.assignmentId)
+                              !selectedIds.has(assignment.assignmentId)
                             );
                           }
                         }}
                       >
                         <Checkbox
-                          checked={selectedAssignments.includes(assignment.assignmentId)}
+                          checked={selectedIds.has(assignment.assignmentId)}
                           disabled={isRowActionsDisabled}
                         />
                       </TableCell>
