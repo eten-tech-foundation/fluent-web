@@ -1,11 +1,14 @@
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ASSISTANT_ACTIONS } from './assistant.actions';
 import {
   buildPassageBriefingBody,
+  fetchAssistantLanguages,
   parseAssistantEventStream,
   streamPassageBriefing,
 } from './assistant.client';
+import { ASSISTANT_QUERY_DEFAULTS } from './assistant.queries';
 import { AssistantBriefingError, type PassageBriefingRequest } from './assistant.types';
 
 const encoder = new TextEncoder();
@@ -70,9 +73,89 @@ async function collect(stream: ReadableStream<Uint8Array>) {
   return events;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe('Assistant API client', () => {
+  it('retries a disconnected language body but rejects corrupt JSON, encoding and schema', async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const languages = {
+      languages: [{ code: 'hi', displayName: 'Hindi' }],
+      defaultLanguage: 'hi',
+      englishFallback: 'hi',
+    };
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode('{"languages":'));
+              controller.error(new TypeError('connection closed'));
+            },
+          })
+        )
+      )
+      .mockResolvedValueOnce(Response.json(languages));
+    const discover = () =>
+      client.fetchQuery({
+        ...ASSISTANT_QUERY_DEFAULTS,
+        queryKey: ['languages'],
+        staleTime: 0,
+        queryFn: () => fetchAssistantLanguages(1, null),
+      });
+    try {
+      const pending = discover();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(pending).resolves.toEqual(languages);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      for (const body of ['{', new Uint8Array([0xff]), '{}']) {
+        fetcher.mockResolvedValueOnce(new Response(body));
+        await expect(discover()).rejects.toMatchObject({ code: 'malformed_upstream_response' });
+      }
+      expect(fetcher).toHaveBeenCalledTimes(5);
+    } finally {
+      client.clear();
+    }
+  });
+
+  it.each([400, 401, 403, 413])('never retries HTTP %s even if its body stalls', async status => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(new ReadableStream(), { status }));
+    try {
+      for (const [key, queryFn] of [
+        ['languages', () => fetchAssistantLanguages(1, null)],
+        ['briefing', () => streamPassageBriefing(request, () => undefined)],
+      ] as const) {
+        const pending = client.fetchQuery<unknown>({
+          ...ASSISTANT_QUERY_DEFAULTS,
+          queryKey: [key],
+          queryFn,
+        });
+        const denial = expect(pending).rejects.toMatchObject({
+          retryable: false,
+          code:
+            status === 413
+              ? 'context_too_large'
+              : status === 400
+                ? 'invalid_request'
+                : 'temporarily_unavailable',
+        });
+        await vi.advanceTimersByTimeAsync(600_000);
+        await denial;
+      }
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      client.clear();
+    }
+  });
+
   it('builds selector-only requests and sends bounded diagnostics only when active', () => {
     expect(buildPassageBriefingBody(request)).toEqual({
       actions: ASSISTANT_ACTIONS,
@@ -212,6 +295,7 @@ describe('Assistant API client', () => {
     await expect(streamPassageBriefing(request, () => undefined)).rejects.toMatchObject({
       code: 'rate_limited',
       retryAfterSeconds: 17,
+      replayBlockedBy: 'accepted_stream',
     });
 
     fetchMock.mockResolvedValueOnce(
@@ -223,7 +307,55 @@ describe('Assistant API client', () => {
     await expect(streamPassageBriefing(request, () => undefined)).rejects.toMatchObject({
       code: 'rate_limited',
       retryAfterSeconds: 9,
+      replayBlockedBy: undefined,
     });
+  });
+
+  it('blocks automatic replay from SSE acceptance, including empty and retracted output', async () => {
+    for (const chunks of [
+      [],
+      [
+        frame(started),
+        frame({ type: 'briefing_delta', delta: 'partial' }),
+        frame({ type: 'briefing_replace', markdown: '' }),
+      ],
+    ]) {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(byteStream(chunks), { headers: { 'Content-Type': 'text/event-stream' } })
+      );
+      const updates: string[] = [];
+      await expect(
+        streamPassageBriefing(request, data => updates.push(data.source))
+      ).rejects.toMatchObject({
+        code: 'stream_incomplete',
+        retryable: true,
+        replayBlockedBy: 'accepted_stream',
+      });
+      expect(updates.at(-1)).toBe('');
+    }
+  });
+
+  it('preserves denial and admission exhaustion separately from ordinary rate limits', async () => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({ code: 'temporarily_unavailable', retryable: true }, { status: 403 })
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: 'generation_busy', retryable: true, retryAfter: 121 },
+          { status: 429 }
+        )
+      );
+    await expect(streamPassageBriefing(request, () => undefined)).rejects.toMatchObject({
+      retryable: false,
+    });
+    await expect(streamPassageBriefing(request, () => undefined)).rejects.toMatchObject({
+      code: 'generation_busy',
+      retryable: true,
+      replayBlockedBy: 'admission_exhausted',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('rejects provider errors, invalid ordering, completion mismatches, and unexpected EOF', async () => {
