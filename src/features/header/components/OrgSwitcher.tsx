@@ -109,7 +109,9 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ onAfterSelect }) => {
     if (roleName === undefined) return;
     const grants = userdetail.grants ?? [];
     const grantsForRole = grants.filter(g => g.orgId === orgId && g.roleName === roleName);
-    if (isManager(grantsForRole)) {
+    if (roleName === ROLES.SUPER_ADMIN) {
+      void navigate({ to: '/organizations' });
+    } else if (isManager(grantsForRole)) {
       void navigate({ to: '/projects' });
     } else {
       void navigate({ to: '/', search: {} });
@@ -120,6 +122,7 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ onAfterSelect }) => {
     if (isOrgSwitching) return;
     setIsExpanded(false);
     if (targetOrgId === activeOrgId && targetRoleName === activeRoleName) {
+      navigateForRole(targetOrgId, targetRoleName);
       onAfterSelect?.();
       return;
     }

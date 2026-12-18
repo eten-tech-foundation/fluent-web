@@ -24,10 +24,12 @@ import {
 import { ViewPageHeader } from '@/features/projects/components/ViewPageHeader';
 import { useProjectBooks } from '@/features/projects/hooks/useProjectUnitBooks';
 import { useProjectUsers } from '@/features/projects/hooks/useProjectUsers';
+import { isPostPeerStage } from '@/features/projects/hooks/useProjectWorkflow';
 import { useAssignChapters, useChapterAssignments } from '@/hooks/useChapterAssignment';
 import { getLastActivityDisplay } from '@/lib/formatters';
 import {
   getActiveRoleGrants,
+  isObserverForProjectGrant,
   isProjectManager,
   isManager as isRoleManager,
 } from '@/lib/grant-utils';
@@ -196,16 +198,16 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
       const isAssignedDrafter = assignment.assignedUser?.id === userdetail.id;
       const isAssignedPeerChecker = assignment.peerChecker?.id === userdetail.id;
 
-      const isPostPeer =
-        status !== ChapterAssignmentStatus.NOT_STARTED &&
-        status !== ChapterAssignmentStatus.DRAFT &&
-        status !== ChapterAssignmentStatus.PEER_CHECK &&
-        status !== ChapterAssignmentStatus.COMPLETE;
+      const isPostPeer = isPostPeerStage(status, projectWorkflowConfig);
+
+      // Check if user is in Observer mode (either active role or project-scoped grant)
+      const isObserver = isObserverForProjectGrant(userdetail, projectId);
 
       const canEdit =
-        (isAssignedDrafter && status === ChapterAssignmentStatus.DRAFT) ||
-        (isAssignedPeerChecker && status === ChapterAssignmentStatus.PEER_CHECK) ||
-        isPostPeer;
+        !isObserver &&
+        ((isAssignedDrafter && status === ChapterAssignmentStatus.DRAFT) ||
+          (isAssignedPeerChecker && status === ChapterAssignmentStatus.PEER_CHECK) ||
+          isPostPeer);
 
       const route = canEdit
         ? '/translation/$bookId/$chapterNumber'
@@ -248,7 +250,15 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
         state: { projectItem },
       });
     },
-    [userdetail, projectId, projectTitle, projectSource, projectTargetLanguageName, navigate]
+    [
+      userdetail,
+      projectId,
+      projectTitle,
+      projectSource,
+      projectTargetLanguageName,
+      projectWorkflowConfig,
+      navigate,
+    ]
   );
 
   const handleAddBook = useCallback(() => {

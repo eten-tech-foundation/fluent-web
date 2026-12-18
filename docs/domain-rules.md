@@ -63,11 +63,14 @@ check here never replaces one in the API.
   `src/features/projects/components/AssignProjectUser.test.tsx` › "offers only users of the project
   organization" and "invites into the project organization and names it in the invitation".
 - Opening a chapter from Milestone Detail goes to the editable `/translation` route when the user
-  is its drafter in Draft, its peer checker in Peer Check, or the chapter is past peer check;
+  is its drafter in Draft, its peer checker in Peer Check, or the chapter is past peer check
+  (`isPostPeerStage` in `src/features/projects/hooks/useProjectWorkflow.ts`);
   otherwise it goes to `/view` (`MilestoneDetailPage.tsx`). Past peer check, any project member
   with `content:update` may edit, as [fluent-api](https://github.com/eten-tech-foundation/fluent-api/blob/2db5db7de52017ae7300895ac9cc1609ab11710a/src/domains/chapter-assignments/chapter-assignments.policy.ts#L53-L85)'s
-  `ChapterAssignmentPolicy.edit` allows. Observers stay read-only on either route (see the
-  `DraftingPage` rule under Saving). No test covers this routing.
+  `ChapterAssignmentPolicy.edit` allows. Observers stay read-only on either route: an Observer
+  arriving on `/translation` is reconciled to `/view` (`DraftingPage.tsx`). Tests:
+  `src/features/projects/components/MilestoneDetailPage.audio.test.tsx`;
+  `src/features/bible/components/DraftingPage.test.tsx`.
 - Three routes have guards: `/users` checks `context.auth.canViewUsers` and `/organizations`
   checks `context.auth.canManageOrgs` (global SuperAdmin), both from
   `src/features/root/AppRouter.tsx`; `/audio/$bookId/$chapterNumber` redirects anyone who isn't a
@@ -349,7 +352,7 @@ The drafting page saves one verse at a time with `POST /translated-verses`
 - Saves carry no version, so when two people edit the same chapter the last save wins.
   `useChapterPresence` only warns the second editor, and only while the chapter is in a stage
   after peer check and before complete in the project's workflow, custom stages included
-  (`isPostPeer` in `src/features/bible/components/DraftingUI.tsx`). If the workflow config is not
+  (`isPostPeerStage` in `src/features/projects/hooks/useProjectWorkflow.ts`). If the workflow config is not
   yet loaded, unrecognised named statuses fall back to active under the domain rule that all custom
   stages are post-peer. Presence is off in read-only views (`/view` route, project Observer), so
   those users neither register as an editor nor see the warning. Tests:

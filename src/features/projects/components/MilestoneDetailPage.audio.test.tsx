@@ -35,10 +35,18 @@ const assignment: ChapterAssignmentProgress = {
   completedVerses: 2,
 };
 
+let mockUserDetail = {
+  id: 7,
+  role: 'Project Translator',
+  activeRoleName: 'Project Translator',
+  lastActiveOrgId: 1,
+  grants: [],
+};
+
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/store/store', () => ({
-  useAppStore: () => ({ userdetail: { id: 7, lastActiveOrgId: 1, grants: [] } }),
+  useAppStore: () => ({ userdetail: mockUserDetail }),
 }));
 vi.mock('@/hooks/useChapterAssignment', () => ({
   useChapterAssignments: () => ({ data: [assignment], isLoading: false, isFetching: false }),
@@ -97,5 +105,33 @@ describe('MilestoneDetailPage audio handoff', () => {
       textBibleKey: 'aquifer-text-20',
       selectedRecordingKey: 'recording-20',
     });
+  });
+
+  it('routes to view page when user role is Project Observer', async () => {
+    mockUserDetail = {
+      id: 7,
+      role: 'Project Observer',
+      activeRoleName: 'Project Observer',
+      lastActiveOrgId: 1,
+      grants: [],
+    };
+    const { user } = renderWithProviders(
+      <MilestoneDetailPage
+        milestoneId={10}
+        milestoneName='New Testament'
+        projectId={5}
+        projectSource='World English Bible'
+        projectSourceBibleId={20}
+        projectTargetLanguageName='Spanish'
+        projectTitle='Translation project'
+        projectWorkflowConfig={[]}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open chapter' }));
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const navigation = navigate.mock.calls[0][0];
+    expect(navigation.to).toBe('/view/$bookId/$chapterNumber');
   });
 });
