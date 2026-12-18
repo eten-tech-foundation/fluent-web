@@ -50,7 +50,7 @@ export const ProjectDetailWrapper: React.FC = () => {
   }, [activeGrants, targetProjectId, userdetail]);
 
   useEffect(() => {
-    if (isOrgSwitching) return;
+    if (isOrgSwitching || projectLoading) return;
 
     if (targetProjectId && !hasProjectGrant) {
       const stillHasGrant = hasGrantForProjectInAnyOrg(
@@ -70,6 +70,7 @@ export const ProjectDetailWrapper: React.FC = () => {
     navigate,
     setRoleChangeWarning,
     isOrgSwitching,
+    projectLoading,
     userdetail?.grants,
     project?.organization,
   ]);
