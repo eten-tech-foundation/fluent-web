@@ -62,7 +62,9 @@ const fetchResourceState = async (
     }
   );
   if (!response.ok) {
-    if (response.status === 404) {
+    // 404: no such chapter for this user. 403: they can open the chapter but not edit it (an
+    // observer, someone else's draft, a PM on a draft). Either way there's no state to load.
+    if (response.status === 403 || response.status === 404) {
       return null;
     }
     throw new Error('Failed to fetch resource state');
