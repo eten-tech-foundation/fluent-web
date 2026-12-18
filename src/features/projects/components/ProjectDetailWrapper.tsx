@@ -15,7 +15,6 @@ import {
   getActiveGrants,
   getActiveRoleGrants,
   hasGrantForProject,
-  hasGrantForProjectInAnyOrg,
   isManager,
   isProjectManagerOnly,
   isSuperAdmin,
@@ -40,7 +39,6 @@ export const ProjectDetailWrapper: React.FC = () => {
   const location = useLocation();
   const userdetail = useAppStore(state => state.userdetail);
   const setRoleChangeWarning = useAppStore(state => state.setRoleChangeWarning);
-  const isOrgSwitching = useAppStore(state => state.isOrgSwitching);
   const activeGrants = getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId);
   const targetProjectId = Number(projectId);
 
@@ -50,30 +48,12 @@ export const ProjectDetailWrapper: React.FC = () => {
   }, [activeGrants, targetProjectId, userdetail]);
 
   useEffect(() => {
-    if (isOrgSwitching || projectLoading) return;
-
     if (targetProjectId && !hasProjectGrant) {
-      const stillHasGrant = hasGrantForProjectInAnyOrg(
-        userdetail?.grants,
-        targetProjectId,
-        project?.organization
-      );
-      if (!stillHasGrant) {
-        toast.error('You have been removed from this project.');
-      }
+      toast.error('You have been removed from this project.');
       setRoleChangeWarning(false);
       void navigate({ to: '/', replace: true });
     }
-  }, [
-    hasProjectGrant,
-    targetProjectId,
-    navigate,
-    setRoleChangeWarning,
-    isOrgSwitching,
-    projectLoading,
-    userdetail?.grants,
-    project?.organization,
-  ]);
+  }, [hasProjectGrant, targetProjectId, navigate, setRoleChangeWarning]);
 
   // Same check the page uses to show the button, repeated here so `?modal=metadata`
   // typed straight into the URL cannot open the editor for a non-manager.

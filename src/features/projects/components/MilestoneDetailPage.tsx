@@ -29,7 +29,7 @@ import { useAssignChapters, useChapterAssignments } from '@/hooks/useChapterAssi
 import { getLastActivityDisplay } from '@/lib/formatters';
 import {
   getActiveRoleGrants,
-  isActiveObserver,
+  isObserverForProjectGrant,
   isProjectManager,
   isManager as isRoleManager,
 } from '@/lib/grant-utils';
@@ -200,8 +200,8 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
 
       const isPostPeer = isPostPeerStage(status, projectWorkflowConfig);
 
-      // Check if user is in Observer mode
-      const isObserver = isActiveObserver(userdetail);
+      // Check if user is in Observer mode (either active role or project-scoped grant)
+      const isObserver = isObserverForProjectGrant(userdetail, projectId);
 
       const canEdit =
         !isObserver &&
