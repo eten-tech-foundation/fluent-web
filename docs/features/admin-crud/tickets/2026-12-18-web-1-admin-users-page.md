@@ -1,8 +1,9 @@
 # WEB-1: `/admin/users` page — list, create and edit users
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-1.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocks:** WEB-2, WEB-3.
+> GitHub: [fluent-web#692](https://github.com/eten-tech-foundation/fluent-web/issues/692)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-1.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocks:** WEB-2, WEB-3.
 
 ## Problem
 

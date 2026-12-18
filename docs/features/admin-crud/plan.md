@@ -74,15 +74,15 @@ This plan covers which of these need UI, and the API changes the UI depends on.
 
 ## Tickets
 
-- API-1 (fluent-api): `PATCH /organizations/{orgId}` to rename an org
-- API-2 (fluent-api): deactivate a user, and limit hard delete to never-accepted invites
-- WEB-1: `/admin/users` page with list, create and edit profile, plus the shared
+- API-1 ([fluent-api#542](https://github.com/eten-tech-foundation/fluent-api/issues/542)): `PATCH /organizations/{orgId}` to rename an org
+- API-2 ([fluent-api#543](https://github.com/eten-tech-foundation/fluent-api/issues/543)): deactivate a user, and limit hard delete to never-accepted invites
+- WEB-1 ([#692](https://github.com/eten-tech-foundation/fluent-web/issues/692)): `/admin/users` page with list, create and edit profile, plus the shared
   display components
-- WEB-2: deactivate and erase on `/admin/users` (blocked by API-2)
-- WEB-3: make `/users` Org-Manager-only (blocked by WEB-1)
-- WEB-4: Members tab, add a member (existing user or invite, either role)
-- WEB-5: Members tab, change org role and remove, with warnings
-- WEB-6: Edit Organization dialog (blocked by API-1)
+- WEB-2 ([#693](https://github.com/eten-tech-foundation/fluent-web/issues/693)): deactivate and erase on `/admin/users` (blocked by API-2)
+- WEB-3 ([#694](https://github.com/eten-tech-foundation/fluent-web/issues/694)): make `/users` Org-Manager-only (blocked by WEB-1)
+- WEB-4 ([#695](https://github.com/eten-tech-foundation/fluent-web/issues/695)): Members tab, add a member (existing user or invite, either role)
+- WEB-5 ([#696](https://github.com/eten-tech-foundation/fluent-web/issues/696)): Members tab, change org role and remove, with warnings
+- WEB-6 ([#697](https://github.com/eten-tech-foundation/fluent-web/issues/697)): Edit Organization dialog (blocked by API-1)
 
 The ticket files are in `tickets/`. Each one links its GitHub issue.
 

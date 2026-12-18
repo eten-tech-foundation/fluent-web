@@ -1,8 +1,9 @@
 # WEB-2: Deactivate and erase users on `/admin/users`
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-2.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocked by:** WEB-1, and fluent-api API-2 (the deactivate endpoint, plus hard delete limited to invited users).
+> GitHub: [fluent-web#693](https://github.com/eten-tech-foundation/fluent-web/issues/693)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-2.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocked by:** WEB-1, and fluent-api API-2 (the deactivate endpoint, plus hard delete limited to invited users).
 
 ## Problem
 

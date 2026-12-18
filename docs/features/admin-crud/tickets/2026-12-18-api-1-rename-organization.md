@@ -1,8 +1,9 @@
 # API-1: Rename an organization (`PATCH /organizations/{orgId}`)
 
-**Repo:** fluent-api. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket API-1.
-**Branch:** work on `task/admin-crud-pages` in fluent-api, or a branch cut from it. It holds the glossary terms this feature uses (`CONTEXT.md`: Admin, Org Membership, Org Role, Deactivated User).
-**Blocks:** WEB-6 (Edit Organization dialog).
+> GitHub: [fluent-api#542](https://github.com/eten-tech-foundation/fluent-api/issues/542)
+> **Repo:** fluent-api. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket API-1.
+> **Branch:** work on `task/admin-crud-pages` in fluent-api, or a branch cut from it. It holds the glossary terms this feature uses (`CONTEXT.md`: Admin, Org Membership, Org Role, Deactivated User).
+> **Blocks:** WEB-6 (Edit Organization dialog).
 
 ## Problem
 

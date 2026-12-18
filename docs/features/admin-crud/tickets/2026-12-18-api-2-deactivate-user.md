@@ -1,8 +1,9 @@
 # API-2: Deactivate a user; allow hard delete only for never-accepted invites
 
-**Repo:** fluent-api. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket API-2.
-**Branch:** work on `task/admin-crud-pages` in fluent-api, or a branch cut from it. It holds the glossary terms this feature uses (`CONTEXT.md`: **Deactivated User**).
-**Blocks:** WEB-2 (deactivate and erase on `/admin/users`).
+> GitHub: [fluent-api#543](https://github.com/eten-tech-foundation/fluent-api/issues/543)
+> **Repo:** fluent-api. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket API-2.
+> **Branch:** work on `task/admin-crud-pages` in fluent-api, or a branch cut from it. It holds the glossary terms this feature uses (`CONTEXT.md`: **Deactivated User**).
+> **Blocks:** WEB-2 (deactivate and erase on `/admin/users`).
 
 ## Problem
 

@@ -1,8 +1,9 @@
 # WEB-3: Make `/users` Org-Manager-only
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-3.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocked by:** WEB-1, so Admins have `/admin/users` before this lands.
+> GitHub: [fluent-web#694](https://github.com/eten-tech-foundation/fluent-web/issues/694)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-3.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocked by:** WEB-1, so Admins have `/admin/users` before this lands.
 
 ## Problem
 

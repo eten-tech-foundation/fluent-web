@@ -1,8 +1,9 @@
 # WEB-4: Org Members tab — add a member (existing user or invite)
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-4.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocked by:** none. No API change is needed.
+> GitHub: [fluent-web#695](https://github.com/eten-tech-foundation/fluent-web/issues/695)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-4.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocked by:** none. No API change is needed.
 
 ## Problem
 

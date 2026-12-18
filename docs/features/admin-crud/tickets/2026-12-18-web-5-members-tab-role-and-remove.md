@@ -1,8 +1,9 @@
 # WEB-5: Org Members tab — change org role and remove a member
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-5.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocked by:** none. The endpoints already exist.
+> GitHub: [fluent-web#696](https://github.com/eten-tech-foundation/fluent-web/issues/696)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-5.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocked by:** none. The endpoints already exist.
 
 ## Problem
 

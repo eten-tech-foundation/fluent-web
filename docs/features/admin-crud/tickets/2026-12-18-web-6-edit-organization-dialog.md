@@ -1,8 +1,9 @@
 # WEB-6: Edit Organization dialog (rename)
 
-**Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-6.
-**Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
-**Blocked by:** fluent-api API-1 (`PATCH /organizations/{orgId}`).
+> GitHub: [fluent-web#697](https://github.com/eten-tech-foundation/fluent-web/issues/697)
+> **Repo:** fluent-web. **Parent:** [Admin CRUD plan](https://github.com/eten-tech-foundation/fluent-web/blob/task/admin-crud-pages/docs/features/admin-crud/plan.md), ticket WEB-6.
+> **Branch:** work on `task/admin-crud-pages` in fluent-web, or a branch cut from it, so `docs/features/admin-crud/` is available.
+> **Blocked by:** fluent-api API-1 (`PATCH /organizations/{orgId}`).
 
 ## Problem
 
