@@ -270,6 +270,11 @@ See [Environment Configuration](docs/environment-config.md) for detailed documen
 - `pnpm format:check` - Check formatting without making changes
 - `pnpm typecheck` - Run TypeScript type checking
 - `pnpm test` - Run the Vitest suite once. For one file: `pnpm test src/path/to/file.test.ts`
+- `pnpm test:watch` - Run Vitest in watch mode
+- `pnpm test:changed` - Run only the tests affected by uncommitted changes
+- `pnpm test:related src/path/to/file.tsx` - Run only the tests that import the given files
+
+Local runs use half the CPU cores (`maxWorkers: '50%'` in `vite.config.ts`); CI uses all of them.
 
 ### Checks before a PR
 
