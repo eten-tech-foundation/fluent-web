@@ -142,7 +142,23 @@ describe('useResourceState — edge cases', () => {
     expect(result.current.data).toBeNull();
   });
 
-  it('errors when the server returns a non-404 error', async () => {
+  it('returns null when the user can open the chapter but not edit it (403)', async () => {
+    // What the API answers an observer, a translator on someone else's draft or a PM on a draft.
+    server.use(
+      http.get(editorStateUrl(99), () =>
+        HttpResponse.json({ message: 'Forbidden' }, { status: 403 })
+      )
+    );
+
+    const { result } = renderHook(() => useResourceState(99), {
+      wrapper: makeWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toBeNull();
+  });
+
+  it('errors on other error statuses (500)', async () => {
     server.use(http.get(editorStateUrl(99), () => HttpResponse.json({}, { status: 500 })));
 
     const { result } = renderHook(() => useResourceState(99), {

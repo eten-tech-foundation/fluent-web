@@ -89,4 +89,120 @@ describe('useRefreshUserDetail', () => {
     expect(updatedUserdetail).not.toBeNull();
     expect(updatedUserdetail!.activeRoleName).toBeNull();
   });
+
+  it('preserves active Observer role when user holds both Observer and Translator roles', () => {
+    useAppStore.setState({
+      roleChangeWarning: false,
+      userdetail: {
+        id: 1,
+        email: 'test@example.com',
+        username: 'testuser',
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 2,
+            roleName: ROLES.PROJECT_TRANSLATOR,
+          } as UserGrant,
+        ],
+        firstName: 'Test',
+        lastName: 'User',
+        status: 'active',
+      },
+    });
+
+    const { result } = renderHook(() => useRefreshUserDetail());
+
+    const freshUser: User = {
+      id: 1,
+      email: 'test@example.com',
+      username: 'testuser',
+      lastActiveOrgId: 100,
+      grants: [
+        {
+          orgId: 100,
+          projectId: 1,
+          roleName: ROLES.PROJECT_OBSERVER,
+        } as UserGrant,
+        {
+          orgId: 100,
+          projectId: 2,
+          roleName: ROLES.PROJECT_TRANSLATOR,
+        } as UserGrant,
+      ],
+      firstName: 'Test',
+      lastName: 'User',
+      status: 'active',
+    };
+
+    result.current.applyUser(freshUser);
+
+    const updatedUserdetail = useAppStore.getState().userdetail;
+    expect(updatedUserdetail).not.toBeNull();
+    expect(updatedUserdetail!.activeRoleName).toBe(ROLES.PROJECT_OBSERVER);
+  });
+
+  it('preserves active Observer role when user holds both Observer and Project Manager roles', () => {
+    useAppStore.setState({
+      roleChangeWarning: false,
+      userdetail: {
+        id: 1,
+        email: 'test@example.com',
+        username: 'testuser',
+        activeRoleName: ROLES.PROJECT_OBSERVER,
+        lastActiveOrgId: 100,
+        grants: [
+          {
+            orgId: 100,
+            projectId: 1,
+            roleName: ROLES.PROJECT_OBSERVER,
+          } as UserGrant,
+          {
+            orgId: 100,
+            projectId: 2,
+            roleName: ROLES.PROJECT_MANAGER,
+          } as UserGrant,
+        ],
+        firstName: 'Test',
+        lastName: 'User',
+        status: 'active',
+      },
+    });
+
+    const { result } = renderHook(() => useRefreshUserDetail());
+
+    const freshUser: User = {
+      id: 1,
+      email: 'test@example.com',
+      username: 'testuser',
+      lastActiveOrgId: 100,
+      grants: [
+        {
+          orgId: 100,
+          projectId: 1,
+          roleName: ROLES.PROJECT_OBSERVER,
+        } as UserGrant,
+        {
+          orgId: 100,
+          projectId: 2,
+          roleName: ROLES.PROJECT_MANAGER,
+        } as UserGrant,
+      ],
+      firstName: 'Test',
+      lastName: 'User',
+      status: 'active',
+    };
+
+    result.current.applyUser(freshUser);
+
+    const updatedUserdetail = useAppStore.getState().userdetail;
+    expect(updatedUserdetail).not.toBeNull();
+    expect(updatedUserdetail!.activeRoleName).toBe(ROLES.PROJECT_OBSERVER);
+  });
 });

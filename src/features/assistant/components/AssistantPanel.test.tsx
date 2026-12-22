@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { act, render, screen, waitFor } from '@/test/render';
 
 import {
   ASSISTANT_QUERY_DEFAULTS,
+  assistantLanguagesQueryKey,
   passageBriefingAttemptQueryKey,
   passageBriefingQueryKey,
   selectedPassageBriefingRequest,
@@ -119,6 +120,453 @@ beforeEach(() => {
   languages();
 });
 
+describe('Assistant offline recovery', () => {
+  let client: QueryClient;
+  beforeEach(() => {
+    client = new QueryClient();
+  });
+  afterEach(() => {
+    client.clear();
+    onlineManager.setOnline(true);
+  });
+
+  const pane = (activeVerse = 16, next: number | null = null, debug = false) => (
+    <AssistantPanel
+      {...panelProps}
+      context={{ ...context, activeVerse }}
+      localForceOn={debug}
+      nextContext={next === null ? null : { ...context, activeVerse: next }}
+    />
+  );
+  const stream = (source: string, language = 'hi') =>
+    new HttpResponse(completedStream(source, false, language), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  const changeOnline = async (online: boolean) => act(async () => onlineManager.setOnline(online));
+
+  it('explains a cold offline inventory, joins repeated Retry and starts exactly once', async () => {
+    const get = vi.fn();
+    const post = vi.fn();
+    server.use(
+      http.get(`${api}/projects/7/assistant/languages`, () => {
+        get();
+        return HttpResponse.json({
+          languages: [{ code: 'hi', displayName: 'Hindi' }],
+          defaultLanguage: 'hi',
+          englishFallback: 'hi',
+        });
+      }),
+      http.post(`${api}/projects/7/assistant/briefing`, () => {
+        post();
+        return stream('Recovered');
+      })
+    );
+    onlineManager.setOnline(false);
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByText(/You’re offline/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Retry languages' });
+    await userEvent.click(retry);
+    expect(screen.getByText(/Still offline/)).toBeVisible();
+    await userEvent.click(retry);
+    expect(get).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    await changeOnline(true);
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'shares a paused briefing (reconnect first: %s, cached: %s)',
+    async (reconnectFirst, cached) => {
+      const base = { ...context, outputLanguage: 'hi', grounding: null, ignoreCache: false };
+      const selected = selectedPassageBriefingRequest(client, base);
+      if (cached)
+        client.setQueryData(
+          passageBriefingQueryKey(selected),
+          {
+            source: 'Cached answer',
+            phase: 'complete',
+            metadata: null,
+            outputLanguage: 'hi',
+            cacheHit: true,
+          },
+          { updatedAt: 1 }
+        );
+      client.setQueryData(assistantLanguagesQueryKey(7, null), {
+        languages: [{ code: 'hi', displayName: 'Hindi' }],
+        defaultLanguage: 'hi',
+        englishFallback: 'hi',
+      });
+      const post = vi.fn();
+      server.use(
+        http.post(`${api}/projects/7/assistant/briefing`, () => {
+          post();
+          return stream('Updated answer');
+        })
+      );
+      onlineManager.setOnline(false);
+      render(pane(), { wrapper: wrapper(client) });
+      if (cached) expect(await screen.findByText('Cached answer')).toBeVisible();
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      await act(async () => {
+        if (reconnectFirst) {
+          onlineManager.setOnline(true);
+          await Promise.resolve();
+        }
+        retry.click();
+        retry.click();
+        if (!reconnectFirst) onlineManager.setOnline(true);
+      });
+      expect(await screen.findByText('Updated answer')).toBeVisible();
+      expect(selectedPassageBriefingRequest(client, base)).toEqual(selected);
+      expect(post).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('offers each Retry in turn when both paused requests fail independently', async () => {
+    const inventory = {
+      languages: [{ code: 'hi', displayName: 'Hindi' }],
+      defaultLanguage: 'hi',
+      englishFallback: 'hi',
+    };
+    const key = assistantLanguagesQueryKey(7, null);
+    client.setQueryData(key, inventory, { updatedAt: 1 });
+    const fail = () =>
+      HttpResponse.json({ code: 'malformed_upstream_response', retryable: true }, { status: 503 });
+    let gets = 0;
+    let posts = 0;
+    server.use(
+      http.get(`${api}/projects/7/assistant/languages`, () =>
+        ++gets === 1 ? fail() : HttpResponse.json(inventory)
+      ),
+      http.post(`${api}/projects/7/assistant/briefing`, () =>
+        ++posts === 1 ? fail() : stream('Recovered')
+      )
+    );
+    onlineManager.setOnline(false);
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(client.getQueryState(key)?.fetchStatus).toBe('paused');
+    expect(screen.queryByRole('button', { name: 'Retry languages' })).not.toBeInTheDocument();
+    await changeOnline(true);
+    const languagesRetry = await screen.findByRole('button', { name: 'Retry languages' });
+    await waitFor(() => expect(posts).toBe(1));
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    await userEvent.click(languagesRetry);
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect([gets, posts]).toEqual([2, 2]);
+  });
+
+  it('allows manual Retry when a rate limit exceeds the browser timer range', async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, () =>
+        ++calls === 1
+          ? HttpResponse.json({ retryAfter: 2_147_484 }, { status: 429 })
+          : stream('Recovered')
+      )
+    );
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(calls).toBe(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    expect(calls).toBe(2);
+  });
+
+  it('retires offline language and passage selections while a draft survives reconnect', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
+        const body = (await request.json()) as { activeVerse: number; outputLanguage: string };
+        const text = `${body.outputLanguage} ${String(body.activeVerse)}`;
+        requests.push(text);
+        return stream(text, body.outputLanguage);
+      })
+    );
+    const view = render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByText('hi 16')).toBeVisible();
+    await changeOnline(false);
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'en');
+    expect(await screen.findByText(/You’re offline/)).toBeVisible();
+    expect(screen.queryByText('hi 16')).not.toBeInTheDocument();
+    view.rerender(pane(19));
+    expect(await screen.findByText(/You’re offline/)).toBeVisible();
+    await userEvent.type(screen.getByRole('textbox'), 'My question');
+    await changeOnline(true);
+    expect(await screen.findByText('en 19')).toBeVisible();
+    expect(requests).toEqual(['hi 16', 'en 19']);
+    expect(screen.getByRole('textbox')).toHaveValue('My question');
+  });
+
+  it.each([true, false])(
+    'keeps Force fresh on explicit Retry without automatic replay (reconnect first: %s)',
+    async reconnectFirst => {
+      const requests: boolean[] = [];
+      server.use(
+        http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
+          const body = (await request.json()) as { ignore_cache?: boolean };
+          requests.push(!!body.ignore_cache);
+          if (requests.length === 2) return HttpResponse.error();
+          return stream(body.ignore_cache ? 'Fresh answer' : 'Readable');
+        })
+      );
+      render(pane(16, null, true), { wrapper: wrapper(client) });
+      expect(await screen.findByText('Readable')).toBeVisible();
+      await userEvent.type(screen.getByRole('textbox'), 'Draft');
+      await changeOnline(false);
+      await userEvent.click(screen.getByRole('button', { name: 'Force fresh generation' }));
+      expect(await screen.findByText(/You’re offline/)).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(screen.getByText(/Still offline/)).toBeVisible();
+      expect(screen.getByText('Readable')).toBeVisible();
+      expect(requests).toEqual([false]);
+      await changeOnline(true);
+      expect(await screen.findByRole('alert')).toHaveTextContent('connection was interrupted');
+      await changeOnline(false);
+      await changeOnline(true);
+      expect(screen.getByRole('textbox')).toHaveValue('Draft');
+      expect(screen.getByText('Readable')).toBeVisible();
+      expect(requests).toEqual([false, true]);
+      await changeOnline(false);
+      const retry = screen.getByRole('button', { name: 'Retry' });
+      await act(async () => {
+        if (reconnectFirst) onlineManager.setOnline(true);
+        retry.click();
+        retry.click();
+      });
+      if (!reconnectFirst) {
+        expect(await screen.findByText(/You’re offline/)).toBeVisible();
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        await changeOnline(true);
+      }
+      expect(await screen.findByText('Fresh answer')).toBeVisible();
+      expect(requests).toEqual([false, true, true]);
+      expect(screen.getByRole('textbox')).toHaveValue('Draft');
+      expect(
+        selectedPassageBriefingRequest(client, {
+          ...context,
+          outputLanguage: 'hi',
+          grounding: 'configured',
+          ignoreCache: false,
+        }).attempt
+      ).toBe(2);
+    }
+  );
+
+  it.each(['force', 'retry', 'cached'])(
+    'keeps an old answer read-only until replacement content (%s)',
+    async kind => {
+      const source = `Old answer\n\n${macro}`;
+      const signedStart = {
+        ...started(),
+        protocol: 'fluent-turn-v1',
+        operationId: 'attempt-16',
+        contextReceipt: 'context',
+        prefix: { sequence: 0, complete: false, receipt: 'signed' },
+      };
+      let calls = 0;
+      server.use(
+        http.post(`${api}/projects/7/assistant/briefing`, () => {
+          calls++;
+          if (calls === 1 && kind === 'force') return stream(source);
+          let frames: Uint8Array[];
+          if (kind === 'retry' && calls === 1)
+            frames = [frame(started()), frame({ type: 'briefing_delta', delta: source })];
+          else if (kind === 'cached' && calls === 1) frames = [];
+          else frames = [encoder.encode(`id: 1\ndata: ${JSON.stringify(signedStart)}\n\n`)];
+          return new HttpResponse(byteStream(frames), {
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        })
+      );
+      if (kind === 'cached') {
+        const selected = selectedPassageBriefingRequest(client, {
+          ...context,
+          outputLanguage: 'hi',
+          grounding: null,
+          ignoreCache: false,
+        });
+        client.setQueryData(
+          passageBriefingQueryKey(selected),
+          {
+            source,
+            phase: 'complete',
+            metadata: started(),
+            outputLanguage: 'hi',
+            cacheHit: true,
+          },
+          { updatedAt: 1 }
+        );
+      }
+      const view = render(pane(16, null, kind === 'force'), { wrapper: wrapper(client) });
+      expect(await screen.findByText('Old answer')).toBeVisible();
+      if (kind !== 'cached') {
+        if (kind === 'retry') await screen.findByRole('alert');
+        await userEvent.click(
+          screen.getByRole('button', {
+            name: kind === 'force' ? 'Force fresh generation' : 'Retry',
+          })
+        );
+      }
+      await waitFor(() => expect(calls).toBe(kind === 'cached' ? 1 : 2));
+      expect(await screen.findByRole('alert')).toHaveTextContent('did not finish');
+      expect(screen.getByText('Old answer')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'What should I research?' })).toBeDisabled();
+      view.unmount();
+      render(pane(16, null, kind === 'force'), { wrapper: wrapper(client) });
+      expect(await screen.findByRole('alert')).toHaveTextContent('did not finish');
+      expect(screen.getByText('Old answer')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'What should I research?' })).toBeDisabled();
+      expect(calls).toBe(kind === 'cached' ? 1 : 2);
+      await userEvent.type(screen.getByRole('textbox'), 'New draft');
+      expect(screen.getByRole('button', { name: 'Send question' })).toBeDisabled();
+    }
+  );
+
+  it.each(['retraction', 'completion'])(
+    'honors an explicit empty %s during a refresh',
+    async terminal => {
+      let calls = 0;
+      server.use(
+        http.post(`${api}/projects/7/assistant/briefing`, () => {
+          if (++calls === 1) return stream('Old answer');
+          const last =
+            terminal === 'retraction' ? { type: 'briefing_replace', markdown: '' } : complete('');
+          return new HttpResponse(byteStream([frame(started()), frame(last)]), {
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        })
+      );
+      render(pane(16, null, true), { wrapper: wrapper(client) });
+      expect(await screen.findByText('Old answer')).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Force fresh generation' }));
+      if (terminal === 'retraction') await screen.findByRole('alert');
+      await waitFor(() => expect(screen.queryByText('Old answer')).not.toBeInTheDocument());
+      expect(calls).toBe(2);
+    }
+  );
+
+  it('keeps an aged successor readable if its silent refresh ends before content', async () => {
+    const selected = selectedPassageBriefingRequest(client, {
+      ...context,
+      activeVerse: 17,
+      outputLanguage: 'hi',
+      grounding: null,
+      ignoreCache: false,
+    });
+    const key = passageBriefingQueryKey(selected);
+    client.setQueryData(
+      key,
+      {
+        source: `Previously warmed\n\n${macro}`,
+        phase: 'complete',
+        metadata: started(17),
+        outputLanguage: 'hi',
+        cacheHit: true,
+      },
+      { updatedAt: 1 }
+    );
+    const requests: number[] = [];
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
+        const body = (await request.json()) as { activeVerse: number };
+        requests.push(body.activeVerse);
+        return body.activeVerse === 16
+          ? stream('Current passage')
+          : new HttpResponse(byteStream([frame(started(17))]), {
+              headers: { 'Content-Type': 'text/event-stream' },
+            });
+      })
+    );
+    const view = render(pane(16, 17), { wrapper: wrapper(client) });
+    expect(await screen.findByText('Current passage')).toBeVisible();
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe('error'));
+    expect(screen.queryByText('Previously warmed')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    view.rerender(pane(17));
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not finish');
+    expect(screen.getByText('Previously warmed')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'What should I research?' })).toBeDisabled();
+    expect(requests).toEqual([16, 17]);
+  });
+
+  it('keeps speculative waiting silent and promotes only the selected successor', async () => {
+    const requests: number[] = [];
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
+        const body = (await request.json()) as { activeVerse: number };
+        requests.push(body.activeVerse);
+        return stream(`Passage ${String(body.activeVerse)}`);
+      })
+    );
+    const view = render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByText('Passage 16')).toBeVisible();
+    await changeOnline(false);
+    view.rerender(pane(16, 17));
+    const successorKey = passageBriefingQueryKey(
+      selectedPassageBriefingRequest(client, {
+        ...context,
+        activeVerse: 17,
+        outputLanguage: 'hi',
+        grounding: null,
+        ignoreCache: false,
+      })
+    );
+    await waitFor(() => expect(client.getQueryState(successorKey)?.fetchStatus).toBe('paused'));
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
+    view.rerender(pane(17));
+    expect(await screen.findByText(/You’re offline/)).toBeVisible();
+    expect(screen.queryByText('Passage 16')).not.toBeInTheDocument();
+    await changeOnline(true);
+    expect(await screen.findByText('Passage 17')).toBeVisible();
+    expect(requests).toEqual([16, 17]);
+  });
+
+  it('acknowledges Retry during native backoff and clears it when streaming resumes', async () => {
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let calls = 0;
+    server.use(
+      http.post(`${api}/projects/7/assistant/briefing`, () => {
+        if (++calls === 1) return HttpResponse.error();
+        return new HttpResponse(
+          new ReadableStream({
+            start(value) {
+              controller = value;
+              value.enqueue(frame(started()));
+              value.enqueue(frame({ type: 'briefing_delta', delta: 'Recovery in progress' }));
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      })
+    );
+    render(pane(), { wrapper: wrapper(client) });
+    expect(await screen.findByText(/Retrying automatically/)).toBeVisible();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    await userEvent.click(retry);
+    expect(screen.getByText('Retry already in progress.')).toBeVisible();
+    expect(calls).toBe(1);
+    expect(await screen.findByText('Recovery in progress', {}, { timeout: 3000 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Retry already in progress.')).not.toBeInTheDocument();
+    await act(async () => {
+      controller?.enqueue(frame(complete('Recovery in progress')));
+      controller?.close();
+    });
+    expect(calls).toBe(2);
+  });
+});
+
 describe('AssistantPanel', () => {
   it('selects each project default without carrying an automatic selection across projects', async () => {
     const requests: Array<{ project: string; language: unknown }> = [];
@@ -202,7 +650,10 @@ describe('AssistantPanel', () => {
       http.get(`${api}/projects/7/assistant/languages`, () => {
         discoveries++;
         return discoveries === 1
-          ? HttpResponse.json({ code: 'temporarily_unavailable', retryable: true }, { status: 503 })
+          ? HttpResponse.json(
+              { code: 'malformed_upstream_response', retryable: true },
+              { status: 503 }
+            )
           : HttpResponse.json({
               languages: [{ code: 'en', displayName: 'English' }],
               defaultLanguage: 'en',
@@ -635,7 +1086,8 @@ describe('AssistantPanel', () => {
     expect(calls).toBe(3);
     expect(selectedPassageBriefingRequest(queryClient, baseRequest)).toMatchObject({
       attempt: 2,
-      ignoreCache: false,
+      ignoreCache: true,
+      persistentIgnoreCache: false,
     });
   });
 
@@ -1043,16 +1495,19 @@ describe('AssistantPanel', () => {
     });
   });
 
-  it('does not automatically retry a failed selected successor attempt', async () => {
+  it('does not automatically replay a selected successor that already streamed', async () => {
     const requested: number[] = [];
     server.use(
       http.post(`${api}/projects/7/assistant/briefing`, async ({ request }) => {
         const body = (await request.json()) as { activeVerse: number };
         requested.push(body.activeVerse);
         if (body.activeVerse === 17) {
-          return HttpResponse.json(
-            { code: 'temporarily_unavailable', retryable: true },
-            { status: 503 }
+          return new HttpResponse(
+            byteStream([
+              frame(started(17)),
+              frame({ type: 'briefing_error', code: 'timed_out', retryable: true }),
+            ]),
+            { headers: { 'Content-Type': 'text/event-stream' } }
           );
         }
         return new HttpResponse(completedStream('A current'), {

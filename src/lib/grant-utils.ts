@@ -110,6 +110,29 @@ export function getActiveRoleGrants(
 }
 
 /**
+ * True if the grant applies to the given project (either project-specific or org-wide `projectId == null`).
+ */
+export function matchesProjectOrOrgGrant(
+  grant: UserGrant,
+  projectId: number | string | null | undefined
+): boolean {
+  if (!projectId) return false;
+  if (grant.projectId === null || grant.projectId === undefined) return true;
+  return Number(grant.projectId) === Number(projectId);
+}
+
+/**
+ * True if the grant is specifically scoped to the given `projectId`.
+ */
+export function matchesProjectGrant(
+  grant: UserGrant,
+  projectId: number | string | null | undefined
+): boolean {
+  if (!projectId || grant.projectId === null || grant.projectId === undefined) return false;
+  return Number(grant.projectId) === Number(projectId);
+}
+
+/**
  * True if the user holds a grant for this project, or an org-level manager role.
  */
 export function hasGrantForProject(
@@ -119,7 +142,7 @@ export function hasGrantForProject(
   if (!projectId) return false;
   const targetId = Number(projectId);
   return activeGrants.some(g =>
-    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : g.projectId === targetId
+    g.projectId == null ? ORG_LEVEL_ROLES.includes(g.roleName) : Number(g.projectId) === targetId
   );
 }
 
@@ -167,7 +190,7 @@ export function isProjectManager(
   return activeGrants.some(g => {
     if (!MANAGER_ROLES.includes(g.roleName)) return false;
     if (g.projectId === null || g.projectId === undefined) return true;
-    return g.projectId === projectId || g.projectId === Number(projectId);
+    return Number(g.projectId) === Number(projectId);
   });
 }
 
@@ -216,6 +239,48 @@ export function isOrgMemberOnly(activeGrants: UserGrant[]): boolean {
 /** True if the user's currently-selected role is Project Observer. */
 export function isObserver(activeGrants: UserGrant[]): boolean {
   return activeGrants.some(g => g.roleName === ROLES.PROJECT_OBSERVER);
+}
+
+/** True if the user's active role is Project Observer (via activeRoleName or activeRoleGrants). */
+export function isActiveObserver(
+  user: Pick<UserDetail, 'grants' | 'lastActiveOrgId' | 'activeRoleName'> | null | undefined
+): boolean {
+  return user?.activeRoleName === ROLES.PROJECT_OBSERVER || isObserver(getActiveRoleGrants(user));
+}
+
+/**
+ * True if the user should be treated as an Observer on `projectId`:
+ * - active role is Observer, OR
+ * - user holds no org-level manager role, their active-role grants do not grant a non-Observer
+ *   role on `projectId`, and their project-specific grant on `projectId` is Observer.
+ */
+export function isObserverForProjectGrant(
+  user: Pick<UserDetail, 'grants' | 'lastActiveOrgId' | 'activeRoleName'> | null | undefined,
+  projectId: number | string | null | undefined
+): boolean {
+  if (isActiveObserver(user)) return true;
+
+  const activeRoleGrants = getActiveRoleGrants(user);
+  if (!projectId) {
+    return isObserver(activeRoleGrants);
+  }
+
+  const activeGrants = getActiveGrants(user?.grants, user?.lastActiveOrgId);
+  if (activeGrants.some(g => g.projectId == null && ORG_LEVEL_ROLES.includes(g.roleName))) {
+    return false;
+  }
+
+  const activeRoleProjectGrant = activeRoleGrants.find(g => matchesProjectGrant(g, projectId));
+  if (activeRoleProjectGrant) {
+    return isObserver([activeRoleProjectGrant]);
+  }
+
+  const projectGrant = activeGrants.find(g => matchesProjectGrant(g, projectId));
+  if (projectGrant) {
+    return isObserver([projectGrant]);
+  }
+
+  return isObserver(activeRoleGrants);
 }
 
 /** True if the user's currently-selected role is Project Translator. */

@@ -56,7 +56,7 @@ import { CommentsPanel } from '@/features/comments/components/CommentsPanel';
 import { StageAdvanceWarningDialog } from '@/features/comments/components/StageAdvanceWarningDialog';
 import { useDraftingComments } from '@/features/comments/hooks/useDraftingComments';
 import { useFeatureFlag, useFeatureFlags } from '@/features/flags';
-import { useProjectWorkflow } from '@/features/projects/hooks/useProjectWorkflow';
+import { isPostPeerStage, useProjectWorkflow } from '@/features/projects/hooks/useProjectWorkflow';
 import { type BibleVerse } from '@/features/resources/hooks/hooks';
 import { useReferenceChapterTexts } from '@/features/resources/hooks/useReferenceChapterTexts';
 import { isValidHeadingText } from '@/features/rte/lib/heading-markers';
@@ -219,31 +219,10 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
 
   const { workflowConfig, getStageLabel } = useProjectWorkflow(projectItem.projectId);
 
-  const isPostPeer = useMemo(() => {
-    if (!projectItem.chapterStatus) return false;
-    const statusStr = String(projectItem.chapterStatus);
-    if (workflowConfig.length > 0) {
-      const peerIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.PEER_CHECK);
-      const completeIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.COMPLETE);
-      const currentIdx = workflowConfig.findIndex(
-        s => s.id === statusStr || s.stageId?.toString() === statusStr
-      );
-      if (peerIdx !== -1 && completeIdx !== -1 && currentIdx !== -1) {
-        return currentIdx > peerIdx && currentIdx < completeIdx;
-      }
-    }
-    // If the status is a numeric stage ID that hasn't been resolved yet in workflowConfig,
-    // do not enable presence prematurely (avoids false warnings for draft / peer check).
-    if (/^\d+$/.test(statusStr)) {
-      return false;
-    }
-    return (
-      statusStr !== ChapterAssignmentStatus.NOT_STARTED &&
-      statusStr !== ChapterAssignmentStatus.DRAFT &&
-      statusStr !== ChapterAssignmentStatus.PEER_CHECK &&
-      statusStr !== ChapterAssignmentStatus.COMPLETE
-    );
-  }, [workflowConfig, projectItem.chapterStatus]);
+  const isPostPeer = useMemo(
+    () => isPostPeerStage(projectItem.chapterStatus, workflowConfig),
+    [workflowConfig, projectItem.chapterStatus]
+  );
 
   // Fetch chapter audio to know whether to show the "View Audio" button.
   // The hook auto-refetches every 10 min so R2 pre-signed URLs stay fresh.

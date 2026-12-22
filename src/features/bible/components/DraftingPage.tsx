@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 import { useMatch, useNavigate } from '@tanstack/react-router';
 import { Loader } from 'lucide-react';
@@ -8,13 +8,7 @@ import { AssistantConversationProvider } from '@/features/assistant/components/A
 import { useSyncGlobalAiSetting } from '@/features/bible/hooks/useSyncGlobalAiSetting';
 import { type translationLoader } from '@/features/bible/TranslationLoader';
 import { useRefreshUserDetail } from '@/hooks/useRefreshUserDetail';
-import {
-  getActiveGrants,
-  getActiveRoleGrants,
-  hasGrantForProject,
-  isObserver,
-  ORG_LEVEL_ROLES,
-} from '@/lib/grant-utils';
+import { getActiveGrants, hasGrantForProject, isObserverForProjectGrant } from '@/lib/grant-utils';
 import { useAppStore } from '@/store/store';
 
 import { DraftingAudioPageBoundary } from './DraftingAudioPageBoundary';
@@ -59,33 +53,16 @@ const DraftingPage: React.FC = () => {
       ? (currentProjectItem ?? loaderData.projectItem)
       : undefined;
 
-  const activeGrants = getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId);
-  const activeRoleGrants = getActiveRoleGrants(userdetail);
+  const activeGrants = useMemo(
+    () => getActiveGrants(userdetail?.grants, userdetail?.lastActiveOrgId),
+    [userdetail?.grants, userdetail?.lastActiveOrgId]
+  );
   const targetProjectId = projectItem?.projectId;
 
-  const isObserverForProject = useMemo(() => {
-    if (!targetProjectId) {
-      return isObserver(activeRoleGrants);
-    }
-
-    // 1. Org-level managers are never restricted to observer read-only
-    const isOrgManager = activeGrants.some(
-      g =>
-        (g.projectId === null || g.projectId === undefined) && ORG_LEVEL_ROLES.includes(g.roleName)
-    );
-    if (isOrgManager) return false;
-
-    // 2. Resolve grant specifically matching targetProjectId
-    const projectGrant = activeGrants.find(
-      g => g.projectId === targetProjectId || g.projectId === Number(targetProjectId)
-    );
-    if (projectGrant) {
-      return isObserver([projectGrant]);
-    }
-
-    // 3. Fallback to active role
-    return isObserver(activeRoleGrants);
-  }, [activeGrants, activeRoleGrants, targetProjectId]);
+  const isObserverForProject = useMemo(
+    () => isObserverForProjectGrant(userdetail, targetProjectId),
+    [userdetail, targetProjectId]
+  );
 
   const hasProjectGrant = useMemo(() => {
     if (!targetProjectId || !userdetail) return true;
@@ -97,6 +74,25 @@ const DraftingPage: React.FC = () => {
 
   const navigate = useNavigate();
 
+  const translationParams = translationMatch?.params as
+    | { bookId?: string; chapterNumber?: string }
+    | undefined;
+
+  const viewParams = viewMatch?.params as { bookId?: string; chapterNumber?: string } | undefined;
+
+  const currentRoutePath = translationMatch
+    ? `/translation/${translationParams?.bookId ?? ''}/${translationParams?.chapterNumber ?? ''}`
+    : viewMatch
+      ? `/view/${viewParams?.bookId ?? ''}/${viewParams?.chapterNumber ?? ''}`
+      : null;
+
+  const currentArrivalKey =
+    currentRoutePath && projectItem?.chapterAssignmentId != null
+      ? `${currentRoutePath}:${projectItem.chapterAssignmentId}`
+      : null;
+
+  const lastHandledPathRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (targetProjectId && !hasProjectGrant) {
       toast.error('You have been removed from this project.');
@@ -105,17 +101,49 @@ const DraftingPage: React.FC = () => {
       return;
     }
 
-    if (!!translationMatch && isObserverForProject) {
-      setRoleChangeWarning(true);
+    const isNewRouteArrival =
+      currentArrivalKey !== null && lastHandledPathRef.current !== currentArrivalKey;
+
+    if (isNewRouteArrival && translationMatch && isObserverForProject) {
+      const bookId = translationParams?.bookId ?? '';
+      const chapterNumber = translationParams?.chapterNumber ?? '';
+      lastHandledPathRef.current = `/view/${bookId}/${chapterNumber}:${projectItem?.chapterAssignmentId ?? ''}`;
+      setRoleChangeWarning(false);
+      if (translationParams?.bookId && translationParams.chapterNumber) {
+        void navigate({
+          to: '/view/$bookId/$chapterNumber',
+          params: {
+            bookId: translationParams.bookId,
+            chapterNumber: translationParams.chapterNumber,
+          },
+          search: prev => prev,
+          replace: true,
+        });
+      }
+      return;
+    }
+
+    if (currentArrivalKey) {
+      lastHandledPathRef.current = currentArrivalKey;
     }
   }, [
+    currentArrivalKey,
     translationMatch,
     isObserverForProject,
     hasProjectGrant,
     targetProjectId,
+    projectItem?.chapterAssignmentId,
     navigate,
     setRoleChangeWarning,
+    translationParams?.bookId,
+    translationParams?.chapterNumber,
   ]);
+
+  useEffect(() => {
+    return () => {
+      setRoleChangeWarning(false);
+    };
+  }, [setRoleChangeWarning]);
 
   // Sync the user's global AI auto-enable preference to this chapter.
   // Must be called after isReadOnly is derived — the hook skips syncing for read-only views.

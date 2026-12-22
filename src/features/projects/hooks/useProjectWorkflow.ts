@@ -17,6 +17,50 @@ export interface WorkflowStep {
   order?: number;
 }
 
+/**
+ * True when `chapterStatus` is a numeric stage ID that is not yet present in `workflowConfig`.
+ */
+export function isUnresolvedNumericStage(
+  chapterStatus: string | number | null | undefined,
+  workflowConfig: WorkflowStep[]
+): boolean {
+  if (!chapterStatus) return false;
+  const statusStr = String(chapterStatus);
+  if (!/^\d+$/.test(statusStr)) return false;
+  return !workflowConfig.some(s => s.id === statusStr || s.stageId?.toString() === statusStr);
+}
+
+/**
+ * True when `chapterStatus` is strictly between Peer Check and Complete in `workflowConfig`.
+ * Unresolved numeric stage IDs return `false` until `workflowConfig` resolves them.
+ */
+export function isPostPeerStage(
+  chapterStatus: string | number | null | undefined,
+  workflowConfig: WorkflowStep[]
+): boolean {
+  if (!chapterStatus) return false;
+  const statusStr = String(chapterStatus);
+  if (workflowConfig.length > 0) {
+    const peerIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.PEER_CHECK);
+    const completeIdx = workflowConfig.findIndex(s => s.id === ChapterAssignmentStatus.COMPLETE);
+    const currentIdx = workflowConfig.findIndex(
+      s => s.id === statusStr || s.stageId?.toString() === statusStr
+    );
+    if (peerIdx !== -1 && completeIdx !== -1 && currentIdx !== -1) {
+      return currentIdx > peerIdx && currentIdx < completeIdx;
+    }
+  }
+  if (/^\d+$/.test(statusStr)) {
+    return false;
+  }
+  return (
+    statusStr !== ChapterAssignmentStatus.NOT_STARTED &&
+    statusStr !== ChapterAssignmentStatus.DRAFT &&
+    statusStr !== ChapterAssignmentStatus.PEER_CHECK &&
+    statusStr !== ChapterAssignmentStatus.COMPLETE
+  );
+}
+
 export const DEFAULT_WORKFLOW_STEPS: WorkflowStep[] = [
   { id: ChapterAssignmentStatus.NOT_STARTED, label: 'Not Started', enabled: true, isFixed: true },
   {
