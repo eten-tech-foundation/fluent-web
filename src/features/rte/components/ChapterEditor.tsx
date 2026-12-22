@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import { Editorial } from '@eten-tech-foundation/platform-editor';
+
+import type { PericopeBadgeInfo } from '@/features/comments/comments.types';
 
 import { useEmptyHeadingKeys } from '../hooks/useEmptyHeadingKeys';
 import { useForwardTextDeletion } from '../hooks/useForwardTextDeletion';
@@ -10,9 +12,10 @@ import { useProtectedVerseMarkers } from '../hooks/useProtectedVerseMarkers';
 import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
+import { verseNumberFromEvent } from '../lib/active-verse';
 import { PARAGRAPH_MARKER } from '../lib/block-types';
 import { handleEditorPaste } from '../lib/editor-clipboard';
-import { EDITABLE_EDITOR_SELECTOR } from '../lib/editor-dom';
+import { EDITABLE_EDITOR_SELECTOR, EDITOR_SELECTOR } from '../lib/editor-dom';
 import { useEditorShortcuts } from '../lib/editor-shortcuts';
 import { formatHeadingLevel, removeHeading, selectionSpansBlocks } from '../lib/format-heading';
 import {
@@ -39,9 +42,11 @@ import {
   paragraphBeforePoetryLine,
 } from '../lib/structural-edits';
 import { blockIndex } from '../lib/usj-path';
+import { placeCaretAtVerseEnd } from '../lib/verse-caret';
 import { verseAtCaret } from '../lib/verse-numbers';
 
 import { ActiveVerseOutline } from './ActiveVerseOutline';
+import { DraftCommentBadges } from './DraftCommentBadges';
 import { FormatBar } from './FormatBar';
 import { HeadingValidationMessage } from './HeadingValidationMessage';
 import { RepeatedWordContextMenu } from './RepeatedWordContextMenu';
@@ -83,6 +88,14 @@ export interface ChapterEditorProps {
   className?: string;
   /** Frames the body row (format errors and the scrolling text), e.g. its half of an outline. */
   bodyClassName?: string;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  pericopeStartComments?: Map<number, PericopeBadgeInfo>;
+  externalVerseSelection?: { verseNumber: number; seq: number } | null;
+  canAddComment?: boolean;
+  onOpenVerseComments?: (
+    verseNumber: number,
+    options?: { focusComposer?: boolean; targetPericopeNumber?: string }
+  ) => void;
 }
 
 /**
@@ -109,6 +122,11 @@ export function ChapterEditor({
   onActiveVerseChange,
   className = 'flex h-full flex-col',
   bodyClassName = '',
+  commentCountsByVerse,
+  pericopeStartComments,
+  externalVerseSelection,
+  canAddComment = true,
+  onOpenVerseComments,
 }: ChapterEditorProps) {
   const editorRef = useRef<EditorRef | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -118,6 +136,7 @@ export function ChapterEditor({
   useForwardTextDeletion(containerRef, editorRef, readOnly);
   useVerseNumberCaret(containerRef, readOnly);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const [readOnlySelectedVerse, setReadOnlySelectedVerse] = useState<number | undefined>();
   const headingSelectionRef = useRef<SelectionRange | undefined>(undefined);
   const loadedKeyRef = useRef(contentKey);
   /**
@@ -236,6 +255,7 @@ export function ChapterEditor({
   useEffect(() => {
     activeVerseRef.current = undefined;
     setActiveVerse(undefined);
+    setReadOnlySelectedVerse(undefined);
     setScrRef({ book: bookCode ?? '', chapterNum: chapterNumber, verseNum: 1 });
   }, [bookCode, chapterNumber, contentKey]);
 
@@ -248,6 +268,33 @@ export function ChapterEditor({
     },
     [onActiveVerseChange]
   );
+
+  const selectVerseOnSurface = useCallback(
+    (verseNumber: number) => {
+      if (readOnly) {
+        setReadOnlySelectedVerse(verseNumber);
+      } else {
+        const root = surfaceRef.current?.querySelector<HTMLElement>(EDITABLE_EDITOR_SELECTOR);
+        if (root) {
+          placeCaretAtVerseEnd(root, verseNumber);
+        }
+      }
+      trackActiveVerse(verseNumber);
+    },
+    [readOnly, trackActiveVerse]
+  );
+
+  const lastSelection = useRef<typeof externalVerseSelection>(null);
+  useEffect(() => {
+    if (!externalVerseSelection || lastSelection.current === externalVerseSelection) return;
+    lastSelection.current = externalVerseSelection;
+    selectVerseOnSurface(externalVerseSelection.verseNumber);
+    const marker = surfaceRef.current?.querySelector<HTMLElement>(
+      `[data-marker="v"][data-number="${externalVerseSelection.verseNumber}"]`
+    );
+    if (marker && typeof marker.scrollIntoView === 'function')
+      marker.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [externalVerseSelection, selectVerseOnSurface]);
 
   const handleScrRefChange = useCallback(
     (nextRef: SerializedVerseRef) => {
@@ -365,6 +412,20 @@ export function ChapterEditor({
   // Chapter View has no box to make active, so what the menu runs as code just runs.
   const withProgrammaticFocus = useCallback(<T,>(action: () => T): T => action(), []);
 
+  const handleSurfaceClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (!readOnly) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('.draft-comment-badges') || target?.closest('button')) return;
+      const editor = surfaceRef.current?.querySelector<HTMLElement>(EDITOR_SELECTOR);
+      if (!editor) return;
+      const verseNumber = verseNumberFromEvent(editor, event.target, event.clientX, event.clientY);
+      setReadOnlySelectedVerse(verseNumber);
+      trackActiveVerse(verseNumber);
+    },
+    [readOnly, trackActiveVerse]
+  );
+
   return (
     <>
       {pendingHeading && !readOnly && (
@@ -422,7 +483,8 @@ export function ChapterEditor({
           <HeadingValidationMessage error={headingError} />
           <div
             ref={surfaceRef}
-            className='chapter-editor-surface rte-editor relative min-h-0 flex-1 overflow-y-auto px-6 py-4'
+            className={`chapter-editor-surface rte-editor relative min-h-0 flex-1 overflow-y-auto py-4 ${canAddComment && onOpenVerseComments ? 'pr-10 pl-6' : 'px-6'}`}
+            onClick={handleSurfaceClick}
           >
             <Editorial
               ref={editorRef}
@@ -442,9 +504,41 @@ export function ChapterEditor({
             <ActiveVerseOutline
               contentKey={contentKey}
               readOnly={readOnly}
+              selectedVerseNumber={readOnly ? readOnlySelectedVerse : undefined}
               surfaceRef={surfaceRef}
               onActiveVerseChange={trackActiveVerse}
+              onAddComment={
+                canAddComment && onOpenVerseComments
+                  ? verseNumber => onOpenVerseComments(verseNumber, { focusComposer: true })
+                  : undefined
+              }
             />
+            {(commentCountsByVerse ?? pericopeStartComments) && (
+              <DraftCommentBadges
+                byVerse={commentCountsByVerse ?? {}}
+                contentKey={contentKey}
+                pericopeByStartVerse={pericopeStartComments}
+                surfaceRef={surfaceRef}
+                onSelectPericopeBadge={
+                  onOpenVerseComments
+                    ? (pericopeNumber, startVerseNumber) => {
+                        selectVerseOnSurface(startVerseNumber);
+                        onOpenVerseComments(startVerseNumber, {
+                          targetPericopeNumber: pericopeNumber,
+                        });
+                      }
+                    : undefined
+                }
+                onSelectVerseBadge={
+                  onOpenVerseComments
+                    ? verseNumber => {
+                        selectVerseOnSurface(verseNumber);
+                        onOpenVerseComments(verseNumber);
+                      }
+                    : undefined
+                }
+              />
+            )}
             <RepeatedWordUnderlines layerRef={surfaceRef} tracker={repeatedWords.tracker} />
           </div>
         </div>

@@ -4,13 +4,8 @@ import { type OccurrenceRules } from '@/features/checks/checks.types';
 import { config } from '@/lib/config';
 import { Logger } from '@/lib/services/logger';
 
-/**
- * Which tab of the drafting-page left panel is showing (Resources | Checks).
- * Persisted in the editor-state blob so the panel reopens where the translator
- * left off (Repeated Word Check, W11/§6.6). Optional + backward-compatible:
- * old rows simply omit it and the panel defaults to 'resources'.
- */
-export type LeftTab = 'resources' | 'checks' | 'assistant';
+/** Saved for editors. Older assignments without a tab default to Resources. */
+export type LeftTab = 'resources' | 'checks' | 'comments' | 'assistant';
 
 export interface FetchResourceState {
   activeResource: string;
@@ -93,11 +88,11 @@ const saveResourceState = async ({
 };
 
 // Hook to fetch resource state
-export const useResourceState = (chapterAssignmentId: number) => {
+export const useResourceState = (chapterAssignmentId: number, enabled = true) => {
   return useQuery<FetchResourceState | null>({
     queryKey: ['resource-state', chapterAssignmentId],
     queryFn: () => fetchResourceState(chapterAssignmentId),
-    enabled: !!chapterAssignmentId,
+    enabled: !!chapterAssignmentId && enabled,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',

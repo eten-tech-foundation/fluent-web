@@ -141,6 +141,13 @@ describe('PericopeRteGroup', () => {
       expect(handleActiveVerseChange).not.toHaveBeenCalled();
     });
 
+    it('sets the read-only comment target on a verse click without scrolling or changing text', () => {
+      renderGroup({ activeVerseId: 9, readOnly: true, onSelectVerseBadge: vi.fn() });
+      clickVerse(2);
+      expect(handleActiveVerseChange).toHaveBeenCalledWith(2, { scroll: false });
+      expect(handleTextChange).not.toHaveBeenCalled();
+    });
+
     it('does nothing read-only', () => {
       renderGroup({ activeVerseId: 9, readOnly: true });
 

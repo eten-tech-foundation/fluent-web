@@ -172,11 +172,13 @@ describe('helpers', () => {
       repeatedWordCheck: true,
       sourceAudio: false,
       assistant: false,
+      comments: false,
     });
     expect(applyFlagOverrides(published, { repeatedWordCheck: false })).toEqual({
       repeatedWordCheck: false,
       sourceAudio: false,
       assistant: false,
+      comments: false,
     });
     // Does not mutate its input.
     expect(published.repeatedWordCheck).toBe(true);

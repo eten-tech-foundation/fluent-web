@@ -230,6 +230,7 @@ vi.mock('@/features/flags', () => ({
       sourceAudio: mockFeatureFlag('sourceAudio'),
       repeatedWordCheck: true,
       assistant: mockFeatureFlag('assistant'),
+      comments: mockFeatureFlag('comments'),
     },
     overrides: {},
   }),
@@ -568,7 +569,7 @@ describe('DraftingUI', () => {
           />
         </QueryClientProvider>
       );
-      await user.click(screen.getByRole('button', { name: '', pressed: false }));
+      await user.click(screen.getByRole('button', { name: 'Show Resources', pressed: false }));
       await user.click(await screen.findByRole('button', { name: 'Bibles' }));
       return user;
     };
@@ -777,13 +778,13 @@ describe('DraftingUI', () => {
       expect(await screen.findByText('Bible 2 verse content')).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: 'ENG' })).not.toBeInTheDocument();
 
-      await user.click(screen.getByRole('button', { name: '', pressed: true }));
+      await user.click(screen.getByRole('button', { name: 'Hide Resources', pressed: true }));
       expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'SPA' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByText('Bible 2 verse content')).toBeInTheDocument();
       await user.click(screen.getByRole('tab', { name: 'WEB' }));
       expect(screen.getByText(mockSourceVerses[0].text)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: '', pressed: false }));
+      await user.click(screen.getByRole('button', { name: 'Show Resources', pressed: false }));
       expect(await screen.findByRole('combobox')).toHaveTextContent('Spanish');
       await user.click(screen.getByRole('tab', { name: 'SPA' }));
       expect(screen.getByText('Bible 2 verse content')).toBeInTheDocument();
@@ -792,8 +793,8 @@ describe('DraftingUI', () => {
       await user.click(screen.getByRole('button', { name: 'Close SPA' }));
       expect(screen.getByRole('tab', { name: 'WEB' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByText(mockSourceVerses[0].text)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: '', pressed: true }));
-      await user.click(screen.getByRole('button', { name: '', pressed: false }));
+      await user.click(screen.getByRole('button', { name: 'Hide Resources', pressed: true }));
+      await user.click(screen.getByRole('button', { name: 'Show Resources', pressed: false }));
       expect(screen.queryByRole('tab', { name: 'SPA' })).not.toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: 'ENG' })).not.toBeInTheDocument();
 
@@ -899,7 +900,7 @@ describe('DraftingUI', () => {
         if (panel === 'checks') {
           await user.click(screen.getByRole('tab', { name: 'Checks' }));
         } else if (panel === 'hidden') {
-          await user.click(screen.getByRole('button', { name: '', pressed: true }));
+          await user.click(screen.getByRole('button', { name: 'Hide Resources', pressed: true }));
         }
         if (panel !== 'resources') expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 
@@ -947,7 +948,7 @@ describe('DraftingUI', () => {
           await selectLanguage(user, 'English');
           await user.click(await screen.findByText('ENG — English Bible'));
           await waitFor(() => expect(requested).toBe(true));
-          await user.click(screen.getByRole('button', { name: '', pressed: true }));
+          await user.click(screen.getByRole('button', { name: 'Hide Resources', pressed: true }));
           expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 
           releaseText();
@@ -963,7 +964,9 @@ describe('DraftingUI', () => {
           if (path === 'the Bible tab') {
             await user.click(screen.getByRole('tab', { name: 'ENG' }));
           } else {
-            await user.click(screen.getByRole('button', { name: '', pressed: false }));
+            await user.click(
+              screen.getByRole('button', { name: 'Show Resources', pressed: false })
+            );
           }
 
           expect(await screen.findByRole('combobox')).toHaveTextContent('English');
@@ -2785,6 +2788,214 @@ describe('DraftingUI', () => {
         numericProjectItem.chapterAssignmentId,
         false
       );
+    });
+  });
+
+  describe('comments integration (WCC-4 / WCC-5 / WCC-8)', () => {
+    it('keeps resources and comment requests off in read-only mode with the flag disabled', async () => {
+      const read = vi.fn();
+      mockFeatureFlag.mockReturnValue(false);
+      server.use(
+        http.get(`${config.api.url}/chapter-assignments/1/comments/summary`, () => {
+          read();
+          return HttpResponse.json({});
+        })
+      );
+      render(
+        <DraftingUI
+          readOnly
+          projectItem={mockProjectItem}
+          sourceVerses={mockSourceVerses}
+          targetVerses={mockTargetVerses}
+          userdetail={{ id: 1 } as unknown as User}
+        />
+      );
+      expect(screen.queryByRole('button', { name: 'Show Resources' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('verse-1-add-comment')).not.toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('opens a focused composer in read-only mode without exposing the submit control', async () => {
+      const user = userEvent.setup();
+      useAppStore.setState({ displayMode: 'verse' });
+      mockUseDrafting.mockReturnValue(defaultDraftingHookResult({ activeVerseId: 1 }));
+      render(
+        <DraftingUI
+          readOnly
+          projectItem={mockProjectItem}
+          sourceVerses={mockSourceVerses}
+          targetVerses={mockTargetVerses}
+          userdetail={{ id: 1 } as unknown as User}
+        />
+      );
+      expect(screen.queryByRole('button', { name: /Send to/i })).not.toBeInTheDocument();
+      await user.click(await screen.findByTestId('verse-1-add-comment'));
+      const composer = await screen.findByPlaceholderText('Add a comment…');
+      await waitFor(() => expect(composer).toHaveFocus());
+      await user.type(composer, 'Observer feedback');
+      expect(screen.getByRole('button', { name: 'Comment' })).toBeEnabled();
+    });
+
+    it.each(['Review comments', 'Advance anyway'])(
+      'checks open threads before advancing and handles %s',
+      async action => {
+        const submit = vi.fn().mockResolvedValue(undefined);
+        mockUseSubmitChapter.mockReturnValue({ mutateAsync: submit, isPending: false });
+        const user = userEvent.setup();
+        server.use(
+          http.get(`${config.api.url}/chapter-assignments/1/comments/summary`, () =>
+            HttpResponse.json({
+              chapterAssignmentId: 1,
+              projectUnitId: 10,
+              bookId: 1,
+              bookName: 'Genesis',
+              chapterNumber: 1,
+              currentStage: { id: 'draft', label: 'Draft' },
+              openThreadCount: 3,
+              byVerse: { '1': 3 },
+              byAdjacentVerse: {},
+              byPericope: {},
+              canComment: false,
+              adjacentChapterCommentability: {},
+            })
+          ),
+          http.get(`${config.api.url}/chapter-assignments/1/comments`, () =>
+            HttpResponse.json({
+              chapterAssignmentId: 1,
+              projectUnitId: 10,
+              bookId: 1,
+              bookName: 'Genesis',
+              bookCode: 'GEN',
+              chapterNumber: 1,
+              currentStage: { id: 'draft', label: 'Draft' },
+              selectedStage: { id: 'draft', label: 'Draft', isCurrent: true },
+              canComment: false,
+              openThreadCount: 3,
+              stages: [
+                {
+                  id: 'draft',
+                  label: 'Draft',
+                  position: 0,
+                  isCurrent: true,
+                  threadCount: 3,
+                  openThreadCount: 3,
+                },
+              ],
+              threads: [],
+              adjacentThreads: [],
+              chapterCommentability: { '1': false },
+            })
+          )
+        );
+
+        mockUseDrafting.mockReturnValue(
+          defaultDraftingHookResult({
+            verses: mockSourceVerses.map(v => ({
+              verseNumber: v.verseNumber,
+              content: `Translated ${v.verseNumber}`,
+              bibleTextId: v.id,
+            })),
+          })
+        );
+
+        render(
+          <DraftingUI
+            projectItem={mockProjectItem}
+            sourceVerses={mockSourceVerses}
+            targetVerses={mockTargetVerses}
+            userdetail={{ id: 1 } as unknown as User}
+          />
+        );
+
+        await screen.findByRole('button', { name: 'Comments on verse 1' });
+        expect(screen.queryByTestId('verse-1-add-comment')).not.toBeInTheDocument();
+        const submitBtn = screen.getByRole('button', { name: /Send to/i });
+        await user.click(submitBtn);
+
+        expect(await screen.findByText('Open comments')).toBeInTheDocument();
+        expect(
+          screen.getByText(/This chapter has 3 open comments\. They will stay with Draft/)
+        ).toBeInTheDocument();
+
+        expect(submit).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: action }));
+        if (action === 'Advance anyway') {
+          await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+          return;
+        }
+        expect(submit).not.toHaveBeenCalled();
+        expect(await screen.findByRole('tab', { name: /Comments/ })).toHaveAttribute(
+          'aria-selected',
+          'true'
+        );
+        expect(await screen.findByRole('button', { name: 'Whole chapter' })).toHaveAttribute(
+          'aria-pressed',
+          'true'
+        );
+      }
+    );
+
+    it('preserves open Comments tab and unposted composer draft when switching display modes', async () => {
+      const user = userEvent.setup();
+      useAppStore.setState({ displayMode: 'verse' });
+      mockUseDrafting.mockReturnValue(defaultDraftingHookResult({ activeVerseId: 1 }));
+
+      const props = {
+        projectItem: mockProjectItem,
+        sourceVerses: mockSourceVerses,
+        targetVerses: mockTargetVerses,
+        userdetail: { id: 1 } as unknown as User,
+      };
+      const view = render(<DraftingUI {...props} />);
+
+      await user.click(screen.getByRole('button', { pressed: false }));
+      await user.click(await screen.findByRole('tab', { name: /Comments/ }));
+
+      const composer = await screen.findByPlaceholderText('Add a comment…');
+      await user.click(composer);
+      const rendersBeforeTyping = mockUseDrafting.mock.calls.length;
+      await user.keyboard('Draft kept across switch');
+      expect(mockUseDrafting).toHaveBeenCalledTimes(rendersBeforeTyping);
+
+      await user.click(screen.getByRole('tab', { name: /Resources/ }));
+      await user.click(screen.getByRole('tab', { name: /Comments/ }));
+      expect(await screen.findByPlaceholderText('Add a comment…')).toHaveValue(
+        'Draft kept across switch'
+      );
+
+      useAppStore.setState({ displayMode: 'pericope' });
+      view.rerender(<DraftingUI {...props} />);
+
+      expect(screen.getByRole('tab', { name: /Comments/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      expect(screen.getByPlaceholderText('Add a comment…')).toHaveValue('Draft kept across switch');
+    });
+
+    it('focuses composer when clicking Add comment while Comments tab is already open', async () => {
+      const user = userEvent.setup();
+      useAppStore.setState({ displayMode: 'verse' });
+      mockUseDrafting.mockReturnValue(defaultDraftingHookResult({ activeVerseId: 1 }));
+
+      render(
+        <DraftingUI
+          projectItem={mockProjectItem}
+          sourceVerses={mockSourceVerses}
+          targetVerses={mockTargetVerses}
+          userdetail={{ id: 1 } as unknown as User}
+        />
+      );
+
+      await user.click(screen.getByRole('button', { pressed: false }));
+      await user.click(await screen.findByRole('tab', { name: /Comments/ }));
+      const composer = await screen.findByPlaceholderText('Add a comment…');
+      expect(composer).not.toHaveFocus();
+
+      const addCommentBtn = screen.getByTestId('verse-1-add-comment');
+      await user.click(addCommentBtn);
+
+      await waitFor(() => expect(composer).toHaveFocus());
     });
   });
 });

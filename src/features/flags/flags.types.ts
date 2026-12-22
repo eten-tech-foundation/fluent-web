@@ -19,7 +19,7 @@
  *
  * ── ⚠️ KNOWN, DELIBERATE GAP: `aiSuggestions` is missing here ───────────────
  * fluent-api publishes `repeatedWordCheck`, `aiSuggestions`, `sourceAudio`, and
- * the coordinated default-off `assistant` key. This union omits only the unread
+ * the default-off `assistant` and `comments` keys. This union omits only the unread
  * `aiSuggestions` key. Older API responses that omit `assistant` remain safely
  * off through the fail-closed defaults; an explicit browser-local override is
  * still authoritative for dark-ship review. The `aiSuggestions` omission is
@@ -44,7 +44,7 @@
  * block once `aiSuggestions` is present and actually gating something.
  * *(gap found 2026-08-06 while implementing source-TTS.)*
  */
-export type FeatureName = 'repeatedWordCheck' | 'sourceAudio' | 'assistant';
+export type FeatureName = 'repeatedWordCheck' | 'sourceAudio' | 'assistant' | 'comments';
 
 /** The published feature map: every known flag, always present as a boolean. */
 export type Features = Record<FeatureName, boolean>;
@@ -74,4 +74,5 @@ export const failClosedFeatures = (): Features => ({
   sourceAudio: false,
   // Passage Assistant — coordinated API flag, published off by default for dark shipping.
   assistant: false,
+  comments: false,
 });

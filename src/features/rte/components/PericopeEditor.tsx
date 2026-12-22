@@ -10,8 +10,9 @@ import { useProtectedVerseMarkers } from '../hooks/useProtectedVerseMarkers';
 import { useRepeatedWordTracking } from '../hooks/useRepeatedWordTracking';
 import { useVerseNumberCaret } from '../hooks/useVerseNumberCaret';
 import { useVerseNumberKeys } from '../hooks/useVerseNumberKeys';
+import { verseNumberFromEvent } from '../lib/active-verse';
 import { handleEditorPaste } from '../lib/editor-clipboard';
-import { EDITABLE_EDITOR_SELECTOR } from '../lib/editor-dom';
+import { EDITABLE_EDITOR_SELECTOR, EDITOR_SELECTOR } from '../lib/editor-dom';
 import { useEditorShortcuts } from '../lib/editor-shortcuts';
 import { headingErrorIn, type HeadingError } from '../lib/heading-markers';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../lib/verse-caret';
 
 import { ActiveVerseOutline } from './ActiveVerseOutline';
+import { DraftCommentBadges } from './DraftCommentBadges';
 import { HeadingValidationMessage } from './HeadingValidationMessage';
 import { RepeatedWordContextMenu } from './RepeatedWordContextMenu';
 import { RepeatedWordUnderlines } from './RepeatedWordUnderlines';
@@ -86,6 +88,8 @@ export interface PericopeEditorProps {
    * pericope. Next Pericope asks for it (#479).
    */
   caretRequest?: VerseCaretRequest | null;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  onSelectVerseBadge?: (verseNumber: number) => void;
 }
 
 /**
@@ -114,6 +118,8 @@ export function PericopeEditor({
   onVerseClick,
   onKeyboardFocus,
   caretRequest,
+  commentCountsByVerse,
+  onSelectVerseBadge,
 }: PericopeEditorProps) {
   const editorRef = useRef<EditorRef | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -323,12 +329,24 @@ export function PericopeEditor({
   }, [reportsCaretVerse]);
 
   // React handles the click after useVerseNumberCaret has moved the caret, so this reads where the
-  // translator's click finally put it.
-  const handleClick = useCallback(() => {
-    if (!onVerseClick) return;
-    const root = containerRef.current?.querySelector<HTMLElement>(EDITABLE_EDITOR_SELECTOR);
-    onVerseClick(root ? verseAtCaret(root, document.getSelection()) : undefined);
-  }, [onVerseClick]);
+  // translator's click finally put it. In read-only mode, resolve clicked verse from DOM position.
+  const handleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!onVerseClick) return;
+      if (readOnly) {
+        const editor = containerRef.current?.querySelector<HTMLElement>(EDITOR_SELECTOR);
+        onVerseClick(
+          editor
+            ? verseNumberFromEvent(editor, event.target, event.clientX, event.clientY)
+            : undefined
+        );
+        return;
+      }
+      const root = containerRef.current?.querySelector<HTMLElement>(EDITABLE_EDITOR_SELECTOR);
+      onVerseClick(root ? verseAtCaret(root, document.getSelection()) : undefined);
+    },
+    [onVerseClick, readOnly]
+  );
 
   // The focus a press gives the editor comes before the press is let go. Its click reports itself
   // afterwards, and a drag may come first, so that focus isn't reported as keyboard focus.
@@ -410,6 +428,14 @@ export function PericopeEditor({
         {/* The verse the caret is in, by click or keyboard, outlined as in Chapter View (#648). Otherwise only the whole
             box shows it is active, and Firefox draws no caret after an empty verse's number. */}
         <ActiveVerseOutline contentKey={contentKey} readOnly={readOnly} surfaceRef={containerRef} />
+        {commentCountsByVerse && (
+          <DraftCommentBadges
+            byVerse={commentCountsByVerse}
+            contentKey={contentKey}
+            surfaceRef={containerRef}
+            onSelectVerseBadge={onSelectVerseBadge}
+          />
+        )}
         <RepeatedWordUnderlines layerRef={containerRef} tracker={repeatedWords.tracker} />
       </div>
       <RepeatedWordContextMenu

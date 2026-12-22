@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PericopeTargetGroup } from '@/features/bible/components/DraftingGridPericope';
+import {
+  DraftingGridPericope,
+  PericopeTargetGroup,
+} from '@/features/bible/components/DraftingGridPericope';
 import { config } from '@/lib/config';
 import { type ProjectItem, type Source, type TargetVerse } from '@/lib/types';
 
@@ -91,5 +95,77 @@ describe('PericopeTargetGroup', () => {
 
     expect(screen.queryByTestId('pericope-editor-loading')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Translation for verse 1')).toBeInTheDocument();
+  });
+});
+
+describe('DraftingGridPericope comments integration (WCC-6 / WCC-8)', () => {
+  afterEach(() => {
+    config.features.rtePericope = false;
+  });
+
+  it('shows pericope open count, per-verse badge, and Add comment button in read-only mode', async () => {
+    config.features.rtePericope = false;
+    const user = userEvent.setup();
+    const onOpenPericopeComments = vi.fn();
+    const onOpenPericopeVerseBadge = vi.fn();
+
+    render(
+      <DraftingGridPericope
+        activeVerseId={1}
+        aiSuggestions={{}}
+        bibleContentError={false}
+        bibleContentLoading={false}
+        bibleVerseMap={new Map()}
+        commentCountsByVerse={{ '2': 3 }}
+        globalNextUntouchedVerse={null}
+        handleActiveVerseChange={vi.fn()}
+        handleKeyDown={vi.fn()}
+        handleNextClick={vi.fn(() => Promise.resolve())}
+        handleNextPericopeClick={vi.fn(() => Promise.resolve())}
+        handleTextChange={vi.fn()}
+        isAiActive={false}
+        isAiThresholdMet={false}
+        isTranslationComplete={false}
+        pericopeOpenCounts={new Map([['1', 5]])}
+        pericopes={[
+          {
+            pericopeNumber: '1',
+            pericopeTitle: null,
+            verses: [
+              { chapterNumber: 1, verseNumber: 1 },
+              { chapterNumber: 1, verseNumber: 2 },
+              { chapterNumber: 1, verseNumber: 3 },
+            ],
+          },
+        ]}
+        projectItem={{ ...projectItem, chapterNumber: 1, bibleName: 'Source' } as ProjectItem}
+        readOnly={true}
+        selectedPanel={1}
+        sourceVerses={GROUP_VERSES}
+        suggestionStatus='idle'
+        textareaRefs={{ current: {} }}
+        verseRefs={{ current: {} }}
+        verses={GROUP_VERSES.map(v => ({
+          verseNumber: v.verseNumber,
+          content: `Draft ${v.verseNumber}`,
+        }))}
+        onOpenPericopeComments={onOpenPericopeComments}
+        onOpenPericopeVerseBadge={onOpenPericopeVerseBadge}
+      />
+    );
+
+    const pericopeBadge = screen.getByRole('button', { name: 'Comments on 1:1-3' });
+    expect(pericopeBadge).toHaveTextContent('5');
+    await user.click(pericopeBadge);
+    expect(onOpenPericopeComments).toHaveBeenCalledWith('1', 1);
+
+    const verseBadge = screen.getByRole('button', { name: 'Comments on verse 2' });
+    expect(verseBadge).toHaveTextContent('3');
+    await user.click(verseBadge);
+    expect(onOpenPericopeVerseBadge).toHaveBeenCalledWith('1', 1, 2);
+
+    const addBtn = screen.getByTestId('pericope-1-add-comment');
+    await user.click(addBtn);
+    expect(onOpenPericopeComments).toHaveBeenCalledWith('1', 1, { focusComposer: true });
   });
 });

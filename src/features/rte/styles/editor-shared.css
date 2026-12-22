@@ -33,7 +33,7 @@
 .rte-editor,
 .rte-editor .editor-container,
 .rte-editor .editor-inner,
-.rte-editor [contenteditable] {
+.rte-editor :where(.editor-container) [contenteditable] {
   background: transparent;
   color: inherit;
 }
@@ -58,6 +58,20 @@
   opacity: 1;
   background: none;
   user-select: none;
+}
+
+/* Overlay controls are siblings of the editor. A logical margin keeps
+   them clear of scripture without adding marker children or spacer text. */
+.rte-editor [data-comment-gap] {
+  margin-inline-start: 42px;
+}
+
+.rte-editor [data-marker='v'][style*='--comment-badge-space'] {
+  margin-inline-end: var(--comment-badge-space);
+}
+
+.rte-editor [data-marker='v']:dir(rtl)[style*='--comment-badge-space'] {
+  margin-left: var(--comment-badge-space);
 }
 
 /* Poetry stays inside its editor column. The vendored hanging indents use viewport units and
