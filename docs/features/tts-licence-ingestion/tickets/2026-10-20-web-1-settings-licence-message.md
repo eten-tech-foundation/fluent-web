@@ -26,7 +26,7 @@ card is where they look for audio behaviour.
 - **Message:** when the current source Bible's TTS licence status is not
   `allowed`, show under the card (muted text, `role='note'`, linked to the
   switch via `aria-describedby`):
-  - `forbidden` / `unknown`: _"Text-to-speech isn't available for {Bible} because of its licensing terms."_ (i18n key `ttsLicenceSettingsNotice`; product owns final wording)
+  - `forbidden` / `unknown` — _"Text-to-speech isn't available for {{bible}} because of its licensing terms."_ (i18n key `ttsLicenseSettingsNotice`, product owns final wording)
   - `allowed`, or no current source Bible: no message.
   - A status the client couldn't read (fence `unconfirmed`): no message. That isn't a fact about the Bible.
 - **Where the status comes from:** `SettingsModal` is global (rendered in
