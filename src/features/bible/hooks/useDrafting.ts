@@ -158,7 +158,11 @@ export const useDrafting = ({
 
   const handleActiveVerseChange = useCallback<ActiveVerseChangeHandler>(
     (newVerseId, { scroll = true } = {}) => {
-      if (readOnly) return;
+      if (readOnly) {
+        setActiveVerseId(newVerseId);
+        if (scroll) requestAnimationFrame(() => scrollVerseToTop(newVerseId));
+        return;
+      }
       // The edit being flushed may not have rendered yet: joining two lines in the editor changes
       // a verse and moves the cursor out of it in one update. `verses` here would still hold the
       // verse from before the edit, so the pending payload is what gets saved.

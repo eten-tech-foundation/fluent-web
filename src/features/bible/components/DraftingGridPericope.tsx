@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
+import type { OpenVerseCommentsOptions } from '@/features/bible/components/DraftingGridVerse';
 import { PericopeContextText } from '@/features/bible/components/PericopeContextText';
 import { PericopeReferenceVerses } from '@/features/bible/components/PericopeReferenceVerses';
 import { PericopeText } from '@/features/bible/components/PericopeText';
@@ -17,6 +18,8 @@ import {
 } from '@/features/bible/lib/pericope-display';
 import { hasSourceBackedVerse } from '@/features/bible/lib/pericope-navigation';
 import { canSetPericopeTitle, getPericopeTitle } from '@/features/bible/lib/pericope-title';
+import { AddCommentButton } from '@/features/comments/components/AddCommentButton';
+import { CommentIndicatorBadge } from '@/features/comments/components/CommentIndicatorBadge';
 import type { VerseCaretRequest } from '@/features/rte/lib/verse-caret';
 import {
   type SourceTtsPlaybackApi,
@@ -105,6 +108,20 @@ interface DraftingGridPericopeProps {
   suggestionStatus: SuggestionStatus;
   /** Undefined when the source-TTS flag is off — the grid renders as before. */
   tts?: DraftingGridPericopeTts;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  adjacentVerseCounts?: Partial<Record<string, number>>;
+  pericopeOpenCounts?: Map<string, number>;
+  canCommentOnChapter?: (chapterNumber: number) => boolean;
+  onOpenPericopeComments?: (
+    pericopeNumber: string,
+    fallbackVerseNumber: number,
+    options?: OpenVerseCommentsOptions
+  ) => void;
+  onOpenPericopeVerseBadge?: (
+    pericopeNumber: string,
+    chapterNumber: number,
+    verseNumber: number
+  ) => void;
 }
 
 interface TargetVersesGroupProps {
@@ -126,6 +143,8 @@ interface TargetVersesGroupProps {
   isAiThresholdMet: boolean;
   isAiActive: boolean;
   suggestionStatus: SuggestionStatus;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  onSelectVerseBadge?: (verseNumber: number) => void;
 }
 
 export const TargetVersesGroup: React.FC<TargetVersesGroupProps> = ({
@@ -147,6 +166,8 @@ export const TargetVersesGroup: React.FC<TargetVersesGroupProps> = ({
   isAiThresholdMet,
   isAiActive,
   suggestionStatus,
+  commentCountsByVerse,
+  onSelectVerseBadge,
 }) => {
   const { t } = useTranslation();
   const roleChangeWarning = useAppStore(state => state.roleChangeWarning);
@@ -179,6 +200,7 @@ export const TargetVersesGroup: React.FC<TargetVersesGroupProps> = ({
       {groupVerses.map(v => {
         const currentTargetVerse = verses.find(tv => tv.verseNumber === v.verseNumber);
         const isButtonRow = !readOnly && buttonVerseNumber === v.verseNumber;
+        const verseCommentCount = commentCountsByVerse?.[String(v.verseNumber)] ?? 0;
 
         return (
           <div
@@ -186,15 +208,32 @@ export const TargetVersesGroup: React.FC<TargetVersesGroupProps> = ({
             className='flex w-full items-start'
             onClick={e => {
               e.stopPropagation();
+              if (readOnly) {
+                handleActiveVerseChange(v.verseNumber);
+                return;
+              }
               const textarea = textareaRefs.current[v.verseNumber];
               if (textarea) {
                 textarea.focus();
               }
             }}
           >
-            <span className='mt-0.5 mr-3 w-4 text-right text-base font-bold text-slate-900 select-none dark:text-slate-100'>
-              {v.verseNumber}
-            </span>
+            <div className='mt-0.5 mr-3 flex shrink-0 items-center gap-1'>
+              <span className='w-4 text-right text-base font-bold text-slate-900 select-none dark:text-slate-100'>
+                {v.verseNumber}
+              </span>
+              {verseCommentCount > 0 && (
+                <CommentIndicatorBadge
+                  compact
+                  ariaLabel={t('comments.onVerse', `Comments on verse ${v.verseNumber}`, {
+                    verse: v.verseNumber,
+                  })}
+                  count={verseCommentCount}
+                  variant='verse'
+                  onClick={() => onSelectVerseBadge?.(v.verseNumber)}
+                />
+              )}
+            </div>
             <div className='flex min-h-[24px] flex-1 flex-col items-start justify-center'>
               <div className='relative w-full'>
                 {readOnly ? (
@@ -319,6 +358,13 @@ interface PericopeTargetGroupProps {
   isAiThresholdMet: boolean;
   isAiActive: boolean;
   suggestionStatus: SuggestionStatus;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  adjacentVerseCounts?: Partial<Record<string, number>>;
+  onOpenPericopeVerseBadge?: (
+    pericopeNumber: string,
+    chapterNumber: number,
+    verseNumber: number
+  ) => void;
 }
 
 /**
@@ -373,8 +419,12 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
   isAiThresholdMet,
   isAiActive,
   suggestionStatus,
+  commentCountsByVerse,
+  adjacentVerseCounts,
+  onOpenPericopeVerseBadge,
 }) => {
   const { t } = useTranslation();
+  const pericopeNumber = (fullGroup ?? pericopes.at(groupIndex))?.pericopeNumber ?? '';
   const hasContext = fullGroup?.verses.some(v => v.chapterNumber !== projectItem.chapterNumber);
   // The editable chapter's divider marks a chapter change, so it needs earlier verses above it.
   const hasEarlierChapter = fullGroup?.verses.some(
@@ -384,10 +434,14 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
     hasEarlierChapter && fullGroup ? (
       <>
         <PericopeContextText
+          adjacentVerseCounts={adjacentVerseCounts}
           chapters={contextChapters}
           currentChapter={projectItem.chapterNumber}
           group={fullGroup}
           side='before'
+          onSelectVerseBadge={(chapter, verse) =>
+            onOpenPericopeVerseBadge?.(pericopeNumber, chapter, verse)
+          }
         />
         <p className='text-muted-foreground text-sm font-medium'>
           {t('pericopeCurrentChapter', {
@@ -400,10 +454,14 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
   const afterContent =
     hasContext && fullGroup ? (
       <PericopeContextText
+        adjacentVerseCounts={adjacentVerseCounts}
         chapters={contextChapters}
         currentChapter={projectItem.chapterNumber}
         group={fullGroup}
         side='after'
+        onSelectVerseBadge={(chapter, verse) =>
+          onOpenPericopeVerseBadge?.(pericopeNumber, chapter, verse)
+        }
       />
     ) : undefined;
   const hasTitle = !!pericopes[groupIndex]?.pericopeTitle?.trim();
@@ -453,6 +511,7 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
           caretRequest={caretRequest}
           chapterAssignmentId={projectItem.chapterAssignmentId}
           chapterNumber={projectItem.chapterNumber}
+          commentCountsByVerse={commentCountsByVerse}
           groupVerses={groupVerses}
           handleActiveVerseChange={handleActiveVerseChange}
           handleNextPericopeClick={handleNextPericopeClick}
@@ -467,6 +526,12 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
           readOnly={readOnly}
           suggestionStatus={suggestionStatus}
           verses={verses}
+          onSelectVerseBadge={
+            onOpenPericopeVerseBadge
+              ? verseNumber =>
+                  onOpenPericopeVerseBadge(pericopeNumber, projectItem.chapterNumber, verseNumber)
+              : undefined
+          }
         />
       </Suspense>
     );
@@ -478,6 +543,7 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
       afterContent={afterContent}
       aiSuggestions={aiSuggestions}
       beforeContent={beforeContentWithTitle}
+      commentCountsByVerse={commentCountsByVerse}
       globalNextUntouchedVerse={globalNextUntouchedVerse}
       groupVerses={groupVerses}
       handleActiveVerseChange={handleActiveVerseChange}
@@ -492,6 +558,9 @@ export const PericopeTargetGroup: React.FC<PericopeTargetGroupProps> = ({
       suggestionStatus={suggestionStatus}
       textareaRefs={textareaRefs}
       verses={verses}
+      onSelectVerseBadge={verseNumber =>
+        onOpenPericopeVerseBadge?.(pericopeNumber, projectItem.chapterNumber, verseNumber)
+      }
     />
   );
 };
@@ -526,6 +595,12 @@ export const DraftingGridPericope: React.FC<DraftingGridPericopeProps> = ({
   isAiActive,
   suggestionStatus,
   tts,
+  commentCountsByVerse,
+  adjacentVerseCounts,
+  pericopeOpenCounts,
+  canCommentOnChapter,
+  onOpenPericopeComments,
+  onOpenPericopeVerseBadge,
 }) => {
   const { t } = useTranslation();
   const displayGroups = useMemo(() => {
@@ -722,10 +797,45 @@ export const DraftingGridPericope: React.FC<DraftingGridPericopeProps> = ({
                   </div>
                 )}
               </div>
-              <div className='flex w-full flex-col space-y-2 px-6'>
-                <h4 className='text-base font-bold text-slate-800 select-none dark:text-slate-200'>
-                  {heading}
-                </h4>
+              <div className='group/pericope-draft flex w-full flex-col space-y-2 px-6'>
+                <div className='flex items-center justify-between gap-2'>
+                  <h4 className='text-base font-bold text-slate-800 select-none dark:text-slate-200'>
+                    {heading}
+                  </h4>
+                  <div className='flex h-6 shrink-0 items-center gap-2'>
+                    {onOpenPericopeComments &&
+                      (!canCommentOnChapter || chapters.some(canCommentOnChapter)) && (
+                        <AddCommentButton
+                          className='opacity-0 group-hover/pericope-draft:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+                          testId={`pericope-${group.pericopeNumber}-add-comment`}
+                          onClick={() =>
+                            onOpenPericopeComments(
+                              group.pericopeNumber,
+                              groupVerses[0].verseNumber,
+                              {
+                                focusComposer: true,
+                              }
+                            )
+                          }
+                        />
+                      )}
+                    {(pericopeOpenCounts?.get(group.pericopeNumber) ?? 0) > 0 && (
+                      <CommentIndicatorBadge
+                        ariaLabel={t('comments.onReference', `Comments on ${heading}`, {
+                          ref: heading,
+                        })}
+                        count={pericopeOpenCounts?.get(group.pericopeNumber) ?? 0}
+                        tooltip={t('comments.onReference', `Comments on ${heading}`, {
+                          ref: heading,
+                        })}
+                        variant='verse'
+                        onClick={() =>
+                          onOpenPericopeComments?.(group.pericopeNumber, groupVerses[0].verseNumber)
+                        }
+                      />
+                    )}
+                  </div>
+                </div>
                 {/*
                   The selected pericope paints no colour of its own, so it shows the page behind
                   it, as the selected verse's box does in Verse View (#648). The others keep the
@@ -750,8 +860,10 @@ export const DraftingGridPericope: React.FC<DraftingGridPericopeProps> = ({
                 >
                   <PericopeTargetGroup
                     activeVerseId={activeVerseId}
+                    adjacentVerseCounts={adjacentVerseCounts}
                     aiSuggestions={aiSuggestions}
                     caretRequest={caretRequest}
+                    commentCountsByVerse={commentCountsByVerse}
                     contextChapters={contextChapters}
                     fullGroup={fullGroup}
                     globalNextUntouchedVerse={globalNextUntouchedVerse}
@@ -773,6 +885,7 @@ export const DraftingGridPericope: React.FC<DraftingGridPericopeProps> = ({
                     suggestionStatus={suggestionStatus}
                     textareaRefs={textareaRefs}
                     verses={verses}
+                    onOpenPericopeVerseBadge={onOpenPericopeVerseBadge}
                   />
                 </div>
               </div>

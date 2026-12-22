@@ -18,6 +18,8 @@ import { useAppStore } from '@/store/store';
 interface DraftingHeaderProps {
   projectItem: ProjectItem;
   readOnly: boolean;
+  isSubmitting?: boolean;
+  showPanelToggle?: boolean;
   showResources: boolean;
   isAnythingSaving: boolean;
   hasAnyError: boolean;
@@ -71,6 +73,8 @@ export const ViewAudioButton: React.FC<ViewAudioButtonProps> = ({ isAudioLoading
 export const DraftingHeader: React.FC<DraftingHeaderProps> = ({
   projectItem,
   readOnly,
+  isSubmitting = false,
+  showPanelToggle = true,
   showResources,
   isAnythingSaving,
   hasAnyError,
@@ -145,8 +149,8 @@ export const DraftingHeader: React.FC<DraftingHeaderProps> = ({
           </Badge>
         </div>
 
-        {!readOnly && (
-          <div className='flex flex-1 items-center justify-end gap-4'>
+        <div className='flex flex-1 items-center justify-end gap-4'>
+          {!readOnly && (
             <div className='flex items-center gap-2'>
               {isAnythingSaving && <Loader className='text-primary h-4 w-4 animate-spin' />}
               {hasAnyError && (
@@ -155,11 +159,18 @@ export const DraftingHeader: React.FC<DraftingHeaderProps> = ({
                 </span>
               )}
             </div>
+          )}
 
+          {showPanelToggle && (
             <TooltipProvider delayDuration={300}>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
+                    aria-label={
+                      showResources
+                        ? t('hideResources', 'Hide Resources')
+                        : t('showResources', 'Show Resources')
+                    }
                     aria-pressed={showResources}
                     className={`relative flex cursor-pointer items-center gap-2 ${
                       !showResources
@@ -187,43 +198,37 @@ export const DraftingHeader: React.FC<DraftingHeaderProps> = ({
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
+          )}
 
-            {isPM && (isAudioLoading || hasAnyAudio) && (
-              <ViewAudioButton isAudioLoading={isAudioLoading} onClick={handleViewAudio} />
-            )}
-
-            {!isComplete && isDraft && (
-              <div className='bg-input rounded-lg border sm:w-40 md:w-50 lg:w-76 xl:w-105'>
-                <div className='h-4 overflow-hidden rounded-full'>
-                  <div
-                    className='bg-primary h-full rounded-full transition-all duration-300'
-                    style={{ width: `${progressPercentage}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {!isComplete && (
-              <Button
-                className={`shrink-0 px-6 py-2 font-medium transition-all ${
-                  isTranslationComplete && !roleChangeWarning
-                    ? 'bg-primary hover:bg-primary-hover cursor-pointer text-white'
-                    : 'cursor-not-allowed bg-gray-300 text-gray-500'
-                }`}
-                disabled={!isTranslationComplete || roleChangeWarning}
-                onClick={onSubmit}
-              >
-                {buttonText}
-              </Button>
-            )}
-          </div>
-        )}
-
-        {readOnly && isPM && (isAudioLoading || hasAnyAudio) && (
-          <div className='flex flex-1 items-center justify-end'>
+          {isPM && (isAudioLoading || hasAnyAudio) && (
             <ViewAudioButton isAudioLoading={isAudioLoading} onClick={handleViewAudio} />
-          </div>
-        )}
+          )}
+
+          {!readOnly && !isComplete && isDraft && (
+            <div className='bg-input rounded-lg border sm:w-40 md:w-50 lg:w-76 xl:w-105'>
+              <div className='h-4 overflow-hidden rounded-full'>
+                <div
+                  className='bg-primary h-full rounded-full transition-all duration-300'
+                  style={{ width: `${progressPercentage}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {!readOnly && !isComplete && (
+            <Button
+              className={`shrink-0 px-6 py-2 font-medium transition-all ${
+                isTranslationComplete && !roleChangeWarning
+                  ? 'bg-primary hover:bg-primary-hover cursor-pointer text-white'
+                  : 'cursor-not-allowed bg-gray-300 text-gray-500'
+              }`}
+              disabled={!isTranslationComplete || roleChangeWarning || isSubmitting}
+              onClick={onSubmit}
+            >
+              {buttonText}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

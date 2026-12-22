@@ -121,6 +121,28 @@ check here never replaces one in the API.
   hash from the inline script in `index.html` (`scripts/generate-csp.ts`), so commit the config
   when you change that script.
 
+## Drafting comments
+
+- The API provides action permissions on each thread and message. A read-only scripture view
+  allows an Observer to post and reply after Draft and before Complete, delete their own eligible
+  messages and reopen a thread they participated in. The owning chapter controls these permissions.
+  Not Started, Draft and Complete are read-only for comments. Earlier stages and pericopes displayed in their ending chapter
+  are read-only. See `src/features/comments/comments.test.tsx`.
+- The tab badge and submit warning count current open threads owned by this chapter. A
+  pericope belongs to its starting chapter. A verse badge counts just that verse. The pericope
+  card also counts the range's verses, including neighboring chapters. Earlier stage selector
+  counts include messages and replies. Badges display 99+ starting at 100. See `src/features/comments/hooks/useDraftingComments.ts`
+  and the Comments tests in `src/features/bible/components/DraftingUI.test.tsx`.
+- Display modes share the active verse, selected pericope, stage, scope and unsent text. The
+  composer target only affects a new post. Verse and Chapter modes use tabs for the active verse
+  and its enclosing pericope. Pericope mode uses a dropdown. Position rich-text controls outside Lexical so that
+  they cannot enter scripture, clipboard text or undo history. See
+  `src/features/rte/components/ChapterEditor.comments.test.tsx`.
+- The `comments` flag gates rendering, comment requests and the submit warning. A failed
+  pre-submit refresh leaves the chapter at its current stage. Comments shares the existing left
+  sidebar, resizing and keyboard navigation with Resources and Checks. Read-only users keep local state
+  and make no requests to the participant-only editor-state endpoint.
+
 ## Scripture text
 
 The rich text editor only mounts when `config.features.rtePericope` is on (see

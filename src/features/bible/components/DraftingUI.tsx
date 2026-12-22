@@ -12,6 +12,7 @@ import React, {
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -51,6 +52,9 @@ import { useRepeatedWordHighlights } from '@/features/checks/hooks/useRepeatedWo
 import { useRepeatedWordsCheck } from '@/features/checks/hooks/useRepeatedWordsCheck';
 import { useResolvedFindings } from '@/features/checks/hooks/useResolvedFindings';
 import { useSuppressions } from '@/features/checks/hooks/useSuppressions';
+import { CommentsPanel } from '@/features/comments/components/CommentsPanel';
+import { StageAdvanceWarningDialog } from '@/features/comments/components/StageAdvanceWarningDialog';
+import { useDraftingComments } from '@/features/comments/hooks/useDraftingComments';
 import { useFeatureFlag, useFeatureFlags } from '@/features/flags';
 import { isPostPeerStage, useProjectWorkflow } from '@/features/projects/hooks/useProjectWorkflow';
 import { type BibleVerse } from '@/features/resources/hooks/hooks';
@@ -71,6 +75,7 @@ import {
   useTtsKeyboardShortcuts,
 } from '@/features/tts';
 import { useProviderFacts } from '@/features/tts/resolver/providerFacts';
+import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 import { getActiveGrants, isProjectManager } from '@/lib/grant-utils';
 import { Logger } from '@/lib/services/logger';
 import {
@@ -172,9 +177,10 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
   const bibleContentError = activeResourceBibleTab?.isError ?? false;
   const referenceBibleId = activeResourceBibleTab?.id ?? null;
 
-  // Which left-panel tab is showing (Resources | Checks). Persisted in the
-  // editor-state blob as `activeLeftTab` (W11, §6.6).
   const [activeLeftTab, setActiveLeftTab] = useState<LeftTab>('resources');
+  const [isStageWarningOpen, setIsStageWarningOpen] = useState(false);
+  const [checkingComments, setCheckingComments] = useState(false);
+
   // Occurrence-level suppression rules for the Repeated Word Check (cascade
   // layer 2). Held here so they ride the existing debounced editor-state save
   // — the single writer for the blob (§7.1).
@@ -186,7 +192,10 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const clearBibleRef = useRef<(() => void) | null>(null);
 
-  const { data: savedResourceState, isFetched } = useResourceState(projectItem.chapterAssignmentId);
+  const { data: savedResourceState, isFetched } = useResourceState(
+    projectItem.chapterAssignmentId,
+    !readOnly
+  );
   const saveResourceStateMutation = useSaveResourceState();
 
   const isInitializedRef = useRef(false);
@@ -359,7 +368,8 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
   const checksEnabled = useFeatureFlag('repeatedWordCheck');
   const ttsEnabled = useAudioEnabled();
   const { features: featureFlags, overrides: flagOverrides } = useFeatureFlags();
-  const assistantEnabled = featureFlags.assistant;
+  const commentsEnabled = Boolean(featureFlags.comments && projectItem.chapterAssignmentId);
+  const assistantEnabled = featureFlags.assistant && !readOnly;
   const assistantForceOn = flagOverrides.assistant === true;
   const ttsShowServing = flagOverrides.sourceAudio === true;
 
@@ -387,7 +397,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     revealedVerses,
     lastRevealedVerseHasContent,
     displayMode,
-    includeFullPericopes: displayMode === 'pericope' || assistantEnabled,
+    includeFullPericopes: displayMode === 'pericope' || assistantEnabled || commentsEnabled,
     getSaveStatus,
     saveImmediately,
     handleActiveVerseChange,
@@ -563,7 +573,8 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
   // Resources for rendering. The persisted value itself is left untouched, so
   // if the feature is later enabled the translator's last tab is restored.
   const effectiveActiveLeftTab: LeftTab =
-    (activeLeftTab === 'checks' && !checksEnabled) ||
+    (activeLeftTab === 'checks' && (!checksEnabled || readOnly)) ||
+    (activeLeftTab === 'comments' && !commentsEnabled) ||
     (activeLeftTab === 'assistant' && !assistantEnabled)
       ? 'resources'
       : activeLeftTab;
@@ -592,9 +603,35 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     [assistantSelection, fullPericopes]
   );
 
-  const handleTabChange = useCallback((tab: LeftTab) => {
-    setActiveLeftTab(tab);
-  }, []);
+  const {
+    panelProps,
+    commentSummary,
+    refreshSummary,
+    pericopeStartComments,
+    pericopeOpenCounts,
+    externalVerseSelection,
+    handleTabChange,
+    handleOpenVerseComments,
+    handleOpenPericopeComments,
+    handleOpenPericopeVerseBadge,
+    handleReviewWarningComments,
+  } = useDraftingComments({
+    projectItem,
+    currentUserId: userdetail.id,
+    commentsEnabled,
+    showResources,
+    effectiveActiveLeftTab,
+    setActiveLeftTab,
+    setShowResources,
+    activeVerseId,
+    handleActiveVerseChange,
+    pericopeList: fullPericopes ?? pericopes,
+    isPericopeLoading,
+    displayMode: isPericopeMode ? 'pericope' : isChapterMode ? 'chapter' : 'verse',
+  });
+  const canAddComment = commentSummary?.canComment === true;
+  const commentCountsByVerse = commentSummary?.byVerse;
+  const adjacentVerseCounts = commentSummary?.byAdjacentVerse;
 
   const handleBack = useCallback(() => {
     clearCurrentProjectItem();
@@ -617,6 +654,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     setCurrentLanguage('');
     setShowResources(false);
     setActiveLeftTab('resources');
+    setIsStageWarningOpen(false);
     setOccurrenceRules({});
     isInitializedRef.current = false;
     lastSavedStateRef.current = null;
@@ -627,17 +665,29 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
 
   // Initialize resource state from saved data
   useEffect(() => {
+    if (readOnly) {
+      if (isInitializedRef.current) return;
+      setCurrentLanguage(projectItem.sourceLangCode);
+      isInitializedRef.current = true;
+      return;
+    }
     if (!isFetched || isInitializedRef.current) return;
 
     if (savedResourceState) {
       const { languageCode, tabStatus, activeLeftTab: savedTab } = savedResourceState;
       const savedOccurrenceRules = savedResourceState.checkOccurrenceRules ?? {};
 
-      if (typeof tabStatus === 'boolean') {
+      if (activeLeftTab !== 'comments' && typeof tabStatus === 'boolean') {
         setShowResources(tabStatus);
       }
 
-      if (savedTab === 'resources' || savedTab === 'checks' || savedTab === 'assistant') {
+      if (
+        activeLeftTab !== 'comments' &&
+        (savedTab === 'resources' ||
+          savedTab === 'checks' ||
+          savedTab === 'comments' ||
+          savedTab === 'assistant')
+      ) {
         setActiveLeftTab(savedTab);
       }
 
@@ -652,7 +702,10 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
         activeResource: RESOURCE_NAMES[0].id,
         languageCode: languageCode || projectItem.sourceLangCode,
         tabStatus: typeof tabStatus === 'boolean' ? tabStatus : false,
-        activeLeftTab: savedTab === 'checks' || savedTab === 'assistant' ? savedTab : 'resources',
+        activeLeftTab:
+          savedTab === 'checks' || savedTab === 'comments' || savedTab === 'assistant'
+            ? savedTab
+            : 'resources',
         checkOccurrenceRules: savedOccurrenceRules,
       };
     } else {
@@ -672,7 +725,9 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
 
     isInitializedRef.current = true;
   }, [
+    readOnly,
     isFetched,
+    activeLeftTab,
     savedResourceState,
     projectItem.chapterAssignmentId,
     projectItem.sourceLangCode,
@@ -683,7 +738,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
 
   // Save resource state with debouncing
   useEffect(() => {
-    if (!isInitializedRef.current) return;
+    if (readOnly || !isInitializedRef.current) return;
 
     const currentState = {
       bookCode: projectItem.book,
@@ -730,6 +785,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
       }
     };
   }, [
+    readOnly,
     currentResource.id,
     currentLanguage,
     showResources,
@@ -783,7 +839,10 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     }
   }
 
-  const handleSubmit = useCallback(async () => {
+  const currentStageName =
+    commentSummary?.currentStage.label ?? getStageLabel(String(projectItem.chapterStatus));
+
+  const performSubmit = useCallback(async () => {
     if (!isTranslationComplete) return;
 
     try {
@@ -814,6 +873,46 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
     clearCurrentProjectItem,
     router,
   ]);
+
+  const handleSubmit = useCallback(async () => {
+    if (readOnly || !isTranslationComplete || checkingComments || submitChapterMutation.isPending)
+      return;
+    setCheckingComments(true);
+    try {
+      if (commentsEnabled) {
+        const { data, error } = await refreshSummary();
+        if (error || !data) {
+          toast.error(
+            error instanceof NetworkError
+              ? t(networkErrorKey())
+              : t('comments.warningError', 'Could not check for open comments. Please try again.')
+          );
+          return;
+        }
+        if (data.openThreadCount > 0) {
+          setIsStageWarningOpen(true);
+          return;
+        }
+      }
+      await performSubmit();
+    } finally {
+      setCheckingComments(false);
+    }
+  }, [
+    readOnly,
+    isTranslationComplete,
+    checkingComments,
+    submitChapterMutation.isPending,
+    commentsEnabled,
+    refreshSummary,
+    performSubmit,
+    t,
+  ]);
+
+  const handleAdvanceAnyway = useCallback(async () => {
+    setIsStageWarningOpen(false);
+    await performSubmit();
+  }, [performSubmit]);
 
   const handleTextChangeWithTracking = useCallback(
     (verseNumber: number, text: string, markers?: VerseMarkers | null) => {
@@ -1378,17 +1477,21 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                 <DraftingTargetColumn
                   activeVerseId={activeVerseId}
                   aiSuggestions={aiSuggestions}
+                  canAddComment={canAddComment}
                   effectiveRevealedVerses={effectiveRevealedVerses}
                   handleActiveVerseChange={handleActiveVerseChange}
                   handleKeyDown={handleKeyDown}
                   handleTextChange={handleTextChangeWithTracking}
                   isAiActive={!!(projectItem.isAiEnabled && isDraft)}
                   isAiThresholdMet={isAiThresholdMet ?? false}
+                  pericopeStartComment={pericopeStartComments.get(verse.verseNumber)}
                   readOnly={readOnly}
                   suggestionStatus={suggestionStatus}
                   textareaRefs={textareaRefs}
+                  verseCommentCount={commentCountsByVerse?.[String(verse.verseNumber)]}
                   verseNumber={verse.verseNumber}
                   verses={verses}
+                  onOpenVerseComments={commentsEnabled ? handleOpenVerseComments : undefined}
                 />
               </div>
             ))}
@@ -1412,6 +1515,11 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
       isAiThresholdMet,
       suggestionStatus,
       verseRefs,
+      canAddComment,
+      commentCountsByVerse,
+      pericopeStartComments,
+      commentsEnabled,
+      handleOpenVerseComments,
     ]
   );
 
@@ -1440,6 +1548,18 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
         }}
       />
       <RecordedNoticeDialog notice={tts.recordedNoticeDialog} onClose={tts.closeRecordedNotice} />
+      <StageAdvanceWarningDialog
+        isSubmitting={submitChapterMutation.isPending}
+        open={isStageWarningOpen}
+        openCount={commentSummary?.openThreadCount ?? 0}
+        stageName={currentStageName}
+        onAdvanceAnyway={() => void handleAdvanceAnyway()}
+        onClose={() => setIsStageWarningOpen(false)}
+        onReviewComments={() => {
+          setIsStageWarningOpen(false);
+          handleReviewWarningComments();
+        }}
+      />
       <DraftingHeader
         activeFindingsCount={activeFindingsCount}
         buttonText={buttonText}
@@ -1450,10 +1570,12 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
         isComplete={isComplete}
         isDraft={isDraft}
         isPM={isPM}
+        isSubmitting={checkingComments || submitChapterMutation.isPending}
         isTranslationComplete={isTranslationComplete}
         progressPercentage={progressPercentage}
         projectItem={projectItem}
         readOnly={readOnly}
+        showPanelToggle={!readOnly || commentsEnabled}
         showResources={showResources}
         onBack={handleBack}
         onSubmit={handleSubmit}
@@ -1461,7 +1583,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
       />
 
       <div ref={containerRef} className='flex h-full overflow-hidden'>
-        {showResources && isInitializedRef.current && (
+        {showResources && (isInitializedRef.current || effectiveActiveLeftTab === 'comments') && (
           <DraftingResourceSidebar
             key={projectItem.chapterAssignmentId}
             activeFindingsCount={activeFindingsCount}
@@ -1492,9 +1614,11 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
               />
             }
             clearBibleRef={clearBibleRef}
+            commentsContent={commentsEnabled ? <CommentsPanel {...panelProps} /> : undefined}
             containerRef={containerRef}
             currentLanguage={currentLanguage}
             currentResource={currentResource}
+            openThreadCount={commentSummary?.openThreadCount ?? 0}
             projectItem={projectItem}
             resourceNames={RESOURCE_NAMES}
             resourceVerseId={resourceVerseId}
@@ -1502,7 +1626,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
             setCurrentLanguage={setCurrentLanguage}
             setCurrentResource={setCurrentResource}
             showAssistantTab={assistantEnabled}
-            showChecksTab={checksEnabled}
+            showChecksTab={checksEnabled && !readOnly}
             onBibleErrorChange={handleBibleErrorChange}
             onBibleLoadingChange={handleBibleLoadingChange}
             onBibleSelect={handleBibleSelect}
@@ -1530,10 +1654,14 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                   bibleContentError={bibleContentError}
                   bibleContentLoading={bibleContentLoading}
                   bibleVerseMap={bibleVerseMap}
+                  canAddComment={canAddComment}
                   chapterVerseRefs={chapterVerseRefs}
+                  commentCountsByVerse={commentCountsByVerse}
+                  externalVerseSelection={externalVerseSelection}
                   handleActiveVerseChange={handleActiveVerseChange}
                   handleTextChange={handleTextChangeWithTracking}
                   outlined={showResources}
+                  pericopeStartComments={pericopeStartComments}
                   playback={ttsPericopeGridProps}
                   projectItem={projectItem}
                   readOnly={readOnly}
@@ -1545,6 +1673,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                   verses={verses}
                   onBibleTabClose={handleBibleTabClose}
                   onBibleTabSelect={handleBibleTabSelect}
+                  onOpenVerseComments={commentsEnabled ? handleOpenVerseComments : undefined}
                   onPlayerMounted={setChapterPlayerMounted}
                 />
               </RepeatedWordsContext.Provider>
@@ -1630,11 +1759,18 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                         <RepeatedWordsContext.Provider value={repeatedWords}>
                           <DraftingGridPericope
                             activeVerseId={activeVerseId}
+                            adjacentVerseCounts={adjacentVerseCounts}
                             aiSuggestions={aiSuggestions}
                             bibleContentError={bibleContentError}
                             bibleContentLoading={bibleContentLoading}
                             bibleVerseMap={bibleVerseMap}
+                            canCommentOnChapter={chapter =>
+                              chapter === projectItem.chapterNumber
+                                ? canAddComment
+                                : commentSummary?.adjacentChapterCommentability[chapter] === true
+                            }
                             caretRequest={caretRequest}
+                            commentCountsByVerse={commentCountsByVerse}
                             contextChapters={pericopeContext.chapters}
                             fullPericopes={fullPericopes}
                             globalNextUntouchedVerse={globalNextUntouchedVerse}
@@ -1647,6 +1783,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                             isAiActive={!!(projectItem.isAiEnabled && isDraft)}
                             isAiThresholdMet={isAiThresholdMet ?? false}
                             isTranslationComplete={isTranslationComplete}
+                            pericopeOpenCounts={pericopeOpenCounts}
                             pericopes={pericopes}
                             projectItem={projectItem}
                             readOnly={readOnly}
@@ -1658,6 +1795,12 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                             tts={ttsPericopeGridProps}
                             verseRefs={verseRefs}
                             verses={verses}
+                            onOpenPericopeComments={
+                              commentsEnabled ? handleOpenPericopeComments : undefined
+                            }
+                            onOpenPericopeVerseBadge={
+                              commentsEnabled ? handleOpenPericopeVerseBadge : undefined
+                            }
                           />
                         </RepeatedWordsContext.Provider>
                       ) : (
@@ -1667,6 +1810,8 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                           bibleContentError={bibleContentError}
                           bibleContentLoading={bibleContentLoading}
                           bibleVerseMap={bibleVerseMap}
+                          canAddComment={canAddComment}
+                          commentCountsByVerse={commentCountsByVerse}
                           effectiveRevealedVerses={effectiveRevealedVerses}
                           getPericopeStyle={getPericopeStyle}
                           handleActiveVerseChange={handleActiveVerseChange}
@@ -1674,6 +1819,7 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                           handleTextChange={handleTextChangeWithTracking}
                           isAiActive={!!(projectItem.isAiEnabled && isDraft)}
                           isAiThresholdMet={isAiThresholdMet ?? false}
+                          pericopeStartComments={pericopeStartComments}
                           readOnly={readOnly}
                           selectedPanel={selectedPanel}
                           sourceVerses={sourceVerses}
@@ -1683,6 +1829,9 @@ export const DraftingUI: React.FC<DraftingUIProps> = ({
                           verseRefs={verseRefs}
                           verses={verses}
                           onLayoutChange={resizeAndPosition}
+                          onOpenVerseComments={
+                            commentsEnabled ? handleOpenVerseComments : undefined
+                          }
                         />
                       )}
                     </>

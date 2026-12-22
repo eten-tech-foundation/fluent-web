@@ -23,21 +23,20 @@ interface DraftingResourceSidebarProps {
   selectedBibleId: string | null;
   setCurrentLanguage: (lang: string) => void;
   setCurrentResource: (res: ResourceName) => void;
-  /** Controlled active left-panel tab (Resources | Checks), persisted by the
-   *  parent in the editor-state blob (Repeated Word Check, W11/§6.6). */
   activeLeftTab: LeftTab;
-  /** Called when the translator switches tabs; the parent persists it. */
   onTabChange: (tab: LeftTab) => void;
   /** Cascade-resolved active-finding count; drives the tab notification dot. */
   activeFindingsCount: number;
   /** Body for the Checks tab (the `ChecksPanel`, composed by the parent). */
   checksContent: ReactNode;
+  commentsContent?: ReactNode;
   /** Body for the Assistant tab. */
   assistantContent?: ReactNode;
   /** Whether the Checks tab is shown at all. When the Repeated Word Check
    *  feature is disabled (feature-flags proposal D6/D7) the tab is hidden so it
    *  looks unimplemented; forwarded straight to `LeftPanel`. Defaults to true. */
   showChecksTab?: boolean;
+  openThreadCount?: number;
   /** Whether the Assistant tab is shown. */
   showAssistantTab?: boolean;
 }
@@ -61,11 +60,13 @@ export const DraftingResourceSidebar: React.FC<DraftingResourceSidebarProps> = (
   onTabChange,
   activeFindingsCount,
   checksContent,
+  commentsContent,
   assistantContent,
   showChecksTab = true,
+  openThreadCount = 0,
   showAssistantTab = false,
 }) => {
-  const [resourcePanelWidth, setResourcePanelWidth] = useState(25); // percentage
+  const [resourcePanelWidth, setResourcePanelWidth] = useState(commentsContent ? 28 : 25);
   const isDraggingRef = useRef(false);
 
   const onPointerMoveRef = useRef<((moveEvent: PointerEvent) => void) | null>(null);
@@ -115,13 +116,10 @@ export const DraftingResourceSidebar: React.FC<DraftingResourceSidebarProps> = (
   }, []);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      setResourcePanelWidth(prev => Math.max(20, prev - 1));
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setResourcePanelWidth(prev => Math.min(40, prev + 1));
-    }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    setResourcePanelWidth(prev => Math.max(20, Math.min(40, prev + step)));
   }, []);
 
   return (
@@ -132,6 +130,8 @@ export const DraftingResourceSidebar: React.FC<DraftingResourceSidebarProps> = (
           activeTab={activeLeftTab}
           assistantContent={assistantContent}
           checksContent={checksContent}
+          commentsContent={commentsContent}
+          openThreadCount={openThreadCount}
           resourcesContent={
             <ResourcePanel
               activeVerseId={resourceVerseId}

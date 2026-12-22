@@ -21,10 +21,7 @@ export function activeVerseRangeAt(editor: HTMLElement, node: Node, offset: numb
   const element = elementAt(node);
   if (isHeadingMarker(element?.closest<HTMLElement>('[data-marker]')?.dataset.marker)) return null;
 
-  const boundaries = [...editor.querySelectorAll<HTMLElement>('[data-marker]')].filter(
-    candidate =>
-      candidate.matches(SCRIPTURE_MARKER_SELECTOR) || isHeadingMarker(candidate.dataset.marker)
-  );
+  const boundaries = verseBoundaries(editor);
   const before = node.childNodes[offset - 1];
   let start =
     before instanceof HTMLElement && before.matches(VERSE_MARKER_SELECTOR) ? before : undefined;
@@ -36,14 +33,72 @@ export function activeVerseRangeAt(editor: HTMLElement, node: Node, offset: numb
       start = boundary.matches(VERSE_MARKER_SELECTOR) ? boundary : undefined;
     }
   }
-  if (!start) return null;
+  return verseRange(editor, boundaries, start);
+}
 
+/** Range spanning an explicit verse number inside an RTE editor, or null when missing. */
+export function activeVerseRangeByNumber(editor: HTMLElement, verseNumber: number) {
+  const boundaries = verseBoundaries(editor);
+  const start = boundaries.find(
+    candidate =>
+      candidate.matches(VERSE_MARKER_SELECTOR) && Number(candidate.dataset.number) === verseNumber
+  );
+  return verseRange(editor, boundaries, start);
+}
+
+function verseBoundaries(editor: HTMLElement) {
+  return [...editor.querySelectorAll<HTMLElement>('[data-marker]')].filter(
+    candidate =>
+      candidate.matches(SCRIPTURE_MARKER_SELECTOR) || isHeadingMarker(candidate.dataset.marker)
+  );
+}
+
+function verseRange(editor: HTMLElement, boundaries: HTMLElement[], start?: HTMLElement) {
+  if (!start) return null;
   const range = document.createRange();
   range.setStartBefore(start);
   const end = boundaries.at(boundaries.indexOf(start) + 1);
   if (end) range.setEndBefore(end);
   else range.setEnd(editor, editor.childNodes.length);
-  return { verse: start.dataset.number ?? '', range };
+  return { verse: start.dataset.number ?? '', range, start, end };
+}
+
+/** Resolve which verse (if any; headings return undefined) was clicked inside an RTE editor. */
+export function verseNumberFromEvent(
+  editor: HTMLElement,
+  target: EventTarget | null,
+  clientX: number,
+  clientY: number
+): number | undefined {
+  const point =
+    typeof document.caretPositionFromPoint === 'function'
+      ? document.caretPositionFromPoint(clientX, clientY)
+      : null;
+  const range =
+    !point && typeof document.caretRangeFromPoint === 'function'
+      ? document.caretRangeFromPoint(clientX, clientY)
+      : undefined;
+  const node = point?.offsetNode ?? range?.startContainer;
+  if (node && editor.contains(node)) {
+    const active = activeVerseRangeAt(editor, node, point?.offset ?? range?.startOffset ?? 0);
+    const num = Number(active?.verse);
+    return Number.isInteger(num) && num > 0 ? num : undefined;
+  }
+
+  if (target instanceof Node && editor.contains(target)) {
+    const marker = elementAt(target)?.closest<HTMLElement>('[data-marker]');
+    if (marker && isHeadingMarker(marker.dataset.marker)) return undefined;
+    if (marker?.matches(VERSE_MARKER_SELECTOR)) {
+      const num = Number(marker.dataset.number);
+      return Number.isFinite(num) && num > 0 ? num : undefined;
+    }
+    const resolved = activeVerseRangeAt(editor, target, 0);
+    if (!resolved) return undefined;
+    const num = Number(resolved.verse);
+    return Number.isFinite(num) && num > 0 ? num : undefined;
+  }
+
+  return undefined;
 }
 
 export interface LineRect {

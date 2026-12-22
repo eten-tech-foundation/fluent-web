@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { type LeftTab } from '@/features/bible/hooks/useResourceStatePersistence';
+import { formatCommentBadgeCount } from '@/features/comments/lib/format-comment';
 import { cn } from '@/lib/utils';
 
 /**
@@ -28,6 +29,7 @@ export interface LeftPanelProps {
   resourcesContent: ReactNode;
   /** Body for the Checks tab (the `ChecksPanel`, composed by the parent). */
   checksContent: ReactNode;
+  commentsContent?: ReactNode;
   /** Body for the Assistant tab. It is mounted only while that tab is active. */
   assistantContent?: ReactNode;
   /**
@@ -39,6 +41,7 @@ export interface LeftPanelProps {
    * never tries to render an absent tab's body. Defaults to true.
    */
   showChecksTab?: boolean;
+  openThreadCount?: number;
   /** Whether the dark-shipped Assistant tab is available. Defaults to false. */
   showAssistantTab?: boolean;
 }
@@ -52,6 +55,7 @@ export interface LeftPanelProps {
 const TAB_IDS: Record<LeftTab, string> = {
   resources: 'left-panel-tab-resources',
   checks: 'left-panel-tab-checks',
+  comments: 'left-panel-tab-comments',
   assistant: 'left-panel-tab-assistant',
 };
 const PANEL_ID = 'left-panel-tabpanel';
@@ -65,6 +69,7 @@ interface TabButtonProps {
   onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
   tooltip?: string;
   showDot?: boolean;
+  badgeCount?: number;
 }
 
 const TabButton: React.FC<TabButtonProps> = ({
@@ -76,6 +81,7 @@ const TabButton: React.FC<TabButtonProps> = ({
   onKeyDown,
   tooltip,
   showDot = false,
+  badgeCount,
 }) => {
   const button = (
     <button
@@ -83,7 +89,7 @@ const TabButton: React.FC<TabButtonProps> = ({
       aria-label={icon ? label : undefined}
       aria-selected={isActive}
       className={cn(
-        'flex items-center gap-1.5 border-b-2 px-1 pb-2 text-xl font-bold transition-colors',
+        'flex shrink-0 items-center gap-1.5 border-b-2 px-1 pb-2 font-bold whitespace-nowrap transition-colors',
         isActive
           ? 'border-primary text-foreground'
           : 'text-muted-foreground hover:text-foreground border-transparent'
@@ -103,6 +109,17 @@ const TabButton: React.FC<TabButtonProps> = ({
           data-testid='checks-notification-dot'
         />
       )}
+      {badgeCount !== undefined && badgeCount > 0 && (
+        <span
+          className={cn(
+            'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#0b50d0] text-xs leading-none font-semibold text-white',
+            badgeCount > 9 && 'px-1.5'
+          )}
+          data-testid='comments-open-count-badge'
+        >
+          {formatCommentBadgeCount(badgeCount)}
+        </span>
+      )}
     </button>
   );
   if (!tooltip) return button;
@@ -116,45 +133,29 @@ const TabButton: React.FC<TabButtonProps> = ({
   );
 };
 
-/**
- * Tabbed left-panel container for the drafting page (W11, §6.6).
- *
- * Owns the tab header row (optional icon-only AI Assistant, Resources, and Checks), a blue
- * underline on the active tab, a blue notification dot right of "Checks" when there are active
- * findings) and renders the active tab's body below it. The dot's state comes
- * from the cascade-resolved active count computed at `DraftingPage` level and
- * threaded in via {@link LeftPanelProps.activeFindingsCount}, so it stays live
- * while the Resources tab is showing.
- *
- * `ResourcePanel` lost its own "Resources" heading; this tab row is now the
- * panel's header. The component is deliberately content-agnostic (slots for
- * each tab body) so it can be unit-tested in isolation and so the real
- * `ChecksPanel`/`ResourcePanel` are composed by the parent.
- */
 export const LeftPanel: React.FC<LeftPanelProps> = ({
   activeTab,
   onTabChange,
   activeFindingsCount,
   resourcesContent,
   checksContent,
+  commentsContent,
   assistantContent,
   showChecksTab = true,
+  openThreadCount = 0,
   showAssistantTab = false,
 }) => {
   const { t } = useTranslation();
   const hasActiveFindings = activeFindingsCount > 0;
-  // When the Checks tab is hidden, the shared panel must never try to render the
-  // (absent) checks body. The parent forces `activeTab` back to 'resources', but
-  // we also guard here so this component is correct in isolation.
-  const effectiveTab: LeftTab =
-    (activeTab === 'checks' && !showChecksTab) || (activeTab === 'assistant' && !showAssistantTab)
-      ? 'resources'
-      : activeTab;
+  const hasCommentsTab = Boolean(commentsContent);
   const visibleTabs: LeftTab[] = [
     ...(showAssistantTab ? (['assistant'] as const) : []),
     'resources',
     ...(showChecksTab ? (['checks'] as const) : []),
+    ...(hasCommentsTab ? (['comments'] as const) : []),
   ];
+  const effectiveTab = visibleTabs.includes(activeTab) ? activeTab : 'resources';
+
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, tab: LeftTab) => {
     const index = visibleTabs.indexOf(tab);
     let next: LeftTab | undefined;
@@ -170,10 +171,18 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   };
 
   return (
-    <div className='flex h-full flex-col'>
+    <div className={cn('flex h-full flex-col', hasCommentsTab && '@container')}>
       <div
-        aria-label='Left panel'
-        className={cn('flex items-center px-1 pt-4', showAssistantTab ? 'gap-3' : 'gap-6')}
+        aria-label={hasCommentsTab ? t('comments.tools', 'Drafting tools') : 'Left panel'}
+        className={cn(
+          'flex items-center overflow-x-auto pt-4',
+          hasCommentsTab
+            ? [
+                'gap-2 text-[clamp(0.875rem,5cqw,1.125rem)]',
+                showAssistantTab && 'text-[clamp(0.875rem,4.5cqw,1.125rem)]',
+              ]
+            : ['px-1 text-xl', showAssistantTab ? 'gap-3' : 'gap-6']
+        )}
         role='tablist'
       >
         {showAssistantTab && (
@@ -214,6 +223,16 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             onKeyDown={event => handleTabKeyDown(event, 'checks')}
           />
         )}
+        {hasCommentsTab && (
+          <TabButton
+            badgeCount={openThreadCount}
+            id={TAB_IDS.comments}
+            isActive={effectiveTab === 'comments'}
+            label={t('comments.tab', 'Comments')}
+            onClick={() => onTabChange('comments')}
+            onKeyDown={event => handleTabKeyDown(event, 'comments')}
+          />
+        )}
       </div>
 
       {/* Single shared panel: `aria-labelledby` tracks the active tab so the
@@ -228,7 +247,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           ? resourcesContent
           : effectiveTab === 'checks'
             ? checksContent
-            : assistantContent}
+            : effectiveTab === 'comments'
+              ? commentsContent
+              : assistantContent}
       </div>
     </div>
   );

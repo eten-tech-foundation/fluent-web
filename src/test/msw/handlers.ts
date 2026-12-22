@@ -15,4 +15,47 @@ export const handlers = [
   http.get(`${config.api.url}/verse-audio`, () =>
     HttpResponse.json({ items: [], hasConflict: false })
   ),
+  http.get(`${config.api.url}/chapter-assignments/:id/comments/summary`, ({ params }) =>
+    HttpResponse.json({
+      chapterAssignmentId: Number(params.id) || 1,
+      projectUnitId: 1,
+      bookId: 1,
+      bookName: 'Genesis',
+      chapterNumber: 1,
+      currentStage: { id: 'peer_check', label: 'Peer Check' },
+      openThreadCount: 0,
+      byVerse: {},
+      byAdjacentVerse: {},
+      byPericope: {},
+      canComment: true,
+      adjacentChapterCommentability: {},
+    })
+  ),
+  http.get(`${config.api.url}/chapter-assignments/:id/comments`, ({ params }) =>
+    HttpResponse.json({
+      chapterAssignmentId: Number(params.id) || 1,
+      projectUnitId: 1,
+      bookId: 1,
+      bookName: 'Genesis',
+      bookCode: 'GEN',
+      chapterNumber: 1,
+      currentStage: { id: 'peer_check', label: 'Peer Check' },
+      selectedStage: { id: 'peer_check', label: 'Peer Check', isCurrent: true },
+      canComment: true,
+      openThreadCount: 0,
+      stages: [
+        {
+          id: 'peer_check',
+          label: 'Peer Check',
+          position: 0,
+          isCurrent: true,
+          threadCount: 0,
+          openThreadCount: 0,
+        },
+      ],
+      threads: [],
+      adjacentThreads: [],
+      chapterCommentability: { '1': true },
+    })
+  ),
 ];

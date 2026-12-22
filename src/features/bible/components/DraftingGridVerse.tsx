@@ -3,6 +3,9 @@ import React, { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { SuggestionStatus } from '@/features/bible/hooks/useAiSuggestions';
+import type { PericopeBadgeInfo } from '@/features/comments/comments.types';
+import { AddCommentButton } from '@/features/comments/components/AddCommentButton';
+import { CommentIndicatorBadge } from '@/features/comments/components/CommentIndicatorBadge';
 import {
   type SourceTtsPlaybackApi,
   SourceVerseControl,
@@ -11,10 +14,16 @@ import {
   VERSE_CONTROL_REVEAL_CLASS,
 } from '@/features/tts';
 import { type Source, type TargetVerse } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import { PericopeText } from './PericopeText';
 
 import '../styles/source-fonts.css';
+
+export interface OpenVerseCommentsOptions {
+  focusComposer?: boolean;
+  targetPericopeNumber?: string;
+}
 
 /**
  * Source-TTS wiring for the grid (source-tts §5.1). The drafting page owns the
@@ -51,6 +60,10 @@ interface DraftingTargetColumnProps {
   isAiThresholdMet: boolean;
   isAiActive: boolean;
   suggestionStatus: SuggestionStatus;
+  verseCommentCount?: number;
+  pericopeStartComment?: PericopeBadgeInfo;
+  canAddComment?: boolean;
+  onOpenVerseComments?: (verseNumber: number, options?: OpenVerseCommentsOptions) => void;
 }
 
 export const DraftingTargetColumn: React.FC<DraftingTargetColumnProps> = ({
@@ -67,6 +80,10 @@ export const DraftingTargetColumn: React.FC<DraftingTargetColumnProps> = ({
   isAiThresholdMet,
   isAiActive,
   suggestionStatus,
+  verseCommentCount = 0,
+  pericopeStartComment,
+  canAddComment = true,
+  onOpenVerseComments,
 }) => {
   const isActive = !readOnly && activeVerseId === verseNumber;
   const currentTargetVerse = verses.find(v => v.verseNumber === verseNumber);
@@ -80,64 +97,120 @@ export const DraftingTargetColumn: React.FC<DraftingTargetColumnProps> = ({
     !aiSuggestions[verseNumber] &&
     !currentTargetVerse?.content.trim();
 
+  const commentControls = onOpenVerseComments &&
+    (canAddComment || verseCommentCount > 0 || pericopeStartComment) && (
+      <div className='col-start-2 row-start-1 ml-auto flex shrink-0 items-center gap-2 @max-[16rem]:col-start-1'>
+        {canAddComment && (
+          <AddCommentButton
+            className='opacity-0 group-hover/draft:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+            testId={`verse-${verseNumber}-add-comment`}
+            onClick={() => onOpenVerseComments(verseNumber, { focusComposer: true })}
+          />
+        )}
+        {pericopeStartComment && pericopeStartComment.count > 0 && (
+          <CommentIndicatorBadge
+            count={pericopeStartComment.count}
+            tooltip={pericopeStartComment.tooltip}
+            variant='pericope'
+            onClick={() =>
+              onOpenVerseComments(verseNumber, {
+                focusComposer: false,
+                targetPericopeNumber: pericopeStartComment.pericopeNumber,
+              })
+            }
+          />
+        )}
+        {verseCommentCount > 0 && (
+          <CommentIndicatorBadge
+            ariaLabel={t('comments.onVerse', `Comments on verse ${verseNumber}`, {
+              verse: verseNumber,
+            })}
+            count={verseCommentCount}
+            variant='verse'
+            onClick={() => onOpenVerseComments(verseNumber, { focusComposer: false })}
+          />
+        )}
+      </div>
+    );
+
+  if (!shouldShowTarget) {
+    return (
+      <div
+        className={cn(
+          'group/draft min-w-0 px-9 pt-2',
+          commentControls ? 'flex items-start' : 'hidden'
+        )}
+      >
+        {commentControls}
+      </div>
+    );
+  }
+
   return (
-    <div className={`px-6 ${shouldShowTarget ? 'flex' : 'hidden'}`}>
-      {readOnly ? (
-        <div className='bg-card flex-1 rounded-lg border-2 px-4 py-3 shadow-sm'>
-          <p className='target-scripture min-h-12 leading-snug'>
+    <div className='group/draft @container flex min-w-0 px-6'>
+      <div
+        className={cn(
+          'min-w-0 flex-1 rounded-lg border-2 pl-4 shadow-sm',
+          readOnly ? 'py-3' : 'py-1 transition-all',
+          isActive && 'border-primary',
+          (readOnly || (!isActive && currentTargetVerse?.content.trim())) && 'bg-card',
+          commentControls
+            ? 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 pr-2.5 @max-[16rem]:grid-cols-1'
+            : 'pr-4'
+        )}
+        onClick={() => handleActiveVerseChange(verseNumber)}
+      >
+        {readOnly ? (
+          <p className='target-scripture min-h-12 min-w-0 leading-snug'>
             {currentTargetVerse?.content ?? ''}
           </p>
-        </div>
-      ) : (
-        <div
-          className={`flex-1 rounded-lg border-2 px-4 py-1 shadow-sm transition-all ${
-            isActive ? 'border-primary' : ''
-          } ${currentTargetVerse?.content.trim() !== '' && !isActive ? 'bg-card' : ''}`}
-          onClick={() => handleActiveVerseChange(verseNumber)}
-        >
-          <textarea
-            ref={el => {
-              textareaRefs.current[verseNumber] = el;
-            }}
-            aria-label={`Translation for verse ${verseNumber}`}
-            autoCapitalize='sentences'
-            autoCorrect='on'
-            className='target-scripture w-full resize-none border-none bg-transparent text-base leading-snug outline-none placeholder:font-sans'
-            placeholder={
-              isAiActiveNoSuggestion && suggestionStatus === 'generating'
-                ? t('generatingAiSuggestion', 'Generating...')
-                : t('enterTranslation', 'Enter translation...')
-            }
-            spellCheck={true}
-            value={currentTargetVerse?.content ?? ''}
-            onChange={e => handleTextChange(verseNumber, e.target.value)}
-            onFocus={() => handleActiveVerseChange(verseNumber)}
-            onKeyDown={handleKeyDown}
-          />
-          {isAiActiveNoSuggestion &&
-            (() => {
-              switch (suggestionStatus) {
-                case 'error':
-                  return (
-                    <p className='text-destructive pb-1 text-sm font-medium'>
-                      {t('aiTranslationNotAvailable', 'AI translation not available.')}
-                    </p>
-                  );
-                case 'unavailable':
-                  return (
-                    <p className='text-destructive pb-1 text-sm font-medium'>
-                      {t(
-                        'aiTranslationNotYetReady',
-                        'AI translation not yet ready. Please refresh the page to view the AI translation.'
-                      )}
-                    </p>
-                  );
-                default:
-                  return null;
+        ) : (
+          <>
+            <textarea
+              ref={el => {
+                textareaRefs.current[verseNumber] = el;
+              }}
+              aria-label={`Translation for verse ${verseNumber}`}
+              autoCapitalize='sentences'
+              autoCorrect='on'
+              className='target-scripture w-full resize-none border-none bg-transparent text-base leading-snug outline-none placeholder:font-sans'
+              placeholder={
+                isAiActiveNoSuggestion && suggestionStatus === 'generating'
+                  ? t('generatingAiSuggestion', 'Generating...')
+                  : t('enterTranslation', 'Enter translation...')
               }
-            })()}
-        </div>
-      )}
+              spellCheck={true}
+              value={currentTargetVerse?.content ?? ''}
+              onChange={e => handleTextChange(verseNumber, e.target.value)}
+              onFocus={() => handleActiveVerseChange(verseNumber)}
+              onKeyDown={handleKeyDown}
+            />
+            {isAiActiveNoSuggestion &&
+              (() => {
+                switch (suggestionStatus) {
+                  case 'error':
+                    return (
+                      <p className='text-destructive col-span-full pb-1 text-sm font-medium'>
+                        {t('aiTranslationNotAvailable', 'AI translation not available.')}
+                      </p>
+                    );
+                  case 'unavailable':
+                    return (
+                      <p className='text-destructive col-span-full pb-1 text-sm font-medium'>
+                        {t(
+                          'aiTranslationNotYetReady',
+                          'AI translation not yet ready. Please refresh the page to view the AI translation.'
+                        )}
+                      </p>
+                    );
+                  default:
+                    return null;
+                }
+              })()}
+          </>
+        )}
+        {commentControls}
+      </div>
     </div>
   );
 };
@@ -165,6 +238,10 @@ interface DraftingGridVerseProps {
   suggestionStatus: SuggestionStatus;
   /** Absent when the source-TTS feature is off — the grid renders as before. */
   tts?: DraftingGridVerseTts;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  pericopeStartComments?: Map<number, PericopeBadgeInfo>;
+  canAddComment?: boolean;
+  onOpenVerseComments?: (verseNumber: number, options?: OpenVerseCommentsOptions) => void;
 }
 
 export const DraftingGridVerse: React.FC<DraftingGridVerseProps> = ({
@@ -189,6 +266,10 @@ export const DraftingGridVerse: React.FC<DraftingGridVerseProps> = ({
   isAiActive,
   suggestionStatus,
   tts,
+  commentCountsByVerse,
+  pericopeStartComments,
+  canAddComment = true,
+  onOpenVerseComments,
 }) => {
   useLayoutEffect(() => {
     if (readOnly) return;
@@ -218,8 +299,7 @@ export const DraftingGridVerse: React.FC<DraftingGridVerseProps> = ({
         const ttsVerseRef = tts?.verseRefFor(verse.verseNumber);
         const isSpeaking = tts !== undefined && ttsVerseRef === tts.activeVerseRef;
         // Only the row being read has an answer worth showing.
-        const ttsServed =
-          isSpeaking && ttsVerseRef !== undefined ? tts?.servingFor?.(ttsVerseRef) : undefined;
+        const ttsServed = isSpeaking ? tts.servingFor?.(ttsVerseRef) : undefined;
         return (
           <div
             key={verse.verseNumber}
@@ -244,7 +324,7 @@ export const DraftingGridVerse: React.FC<DraftingGridVerseProps> = ({
             <div className='flex w-8 items-start px-4'>
               <span className='text-lg font-medium'>{verse.verseNumber}</span>
             </div>
-            <div className='group/audio relative flex flex-col px-6'>
+            <div className='group/audio relative flex min-w-0 flex-col px-6'>
               {selectedPanel === 1 ? (
                 <div className={getPericopeStyle(verse.verseNumber, isActive, 'bg-card')}>
                   <p className='source-scripture min-h-12 leading-relaxed'>{verse.text}</p>
@@ -270,17 +350,21 @@ export const DraftingGridVerse: React.FC<DraftingGridVerseProps> = ({
             <DraftingTargetColumn
               activeVerseId={activeVerseId}
               aiSuggestions={aiSuggestions}
+              canAddComment={canAddComment}
               effectiveRevealedVerses={effectiveRevealedVerses}
               handleActiveVerseChange={handleActiveVerseChange}
               handleKeyDown={handleKeyDown}
               handleTextChange={handleTextChange}
               isAiActive={isAiActive}
               isAiThresholdMet={isAiThresholdMet}
+              pericopeStartComment={pericopeStartComments?.get(verse.verseNumber)}
               readOnly={readOnly}
               suggestionStatus={suggestionStatus}
               textareaRefs={textareaRefs}
+              verseCommentCount={commentCountsByVerse?.[String(verse.verseNumber)]}
               verseNumber={verse.verseNumber}
               verses={verses}
+              onOpenVerseComments={onOpenVerseComments}
             />
           </div>
         );

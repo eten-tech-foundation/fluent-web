@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 
 import { Loader2 } from 'lucide-react';
 
+import type { PericopeBadgeInfo } from '@/features/comments/comments.types';
 import { ChapterEditor } from '@/features/rte/components/ChapterEditor';
 import type { PericopeVerseText } from '@/features/rte/lib/pericope-usj';
 import {
@@ -41,6 +42,14 @@ interface DraftingChapterViewProps {
   onPlayerMounted?: (mounted: boolean) => void;
   /** One outline around both panes, shown when Pericope view shows its own (resources open). */
   outlined?: boolean;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  pericopeStartComments?: Map<number, PericopeBadgeInfo>;
+  externalVerseSelection?: { verseNumber: number; seq: number } | null;
+  canAddComment?: boolean;
+  onOpenVerseComments?: (
+    verseNumber: number,
+    options?: { focusComposer?: boolean; targetPericopeNumber?: string }
+  ) => void;
 }
 
 /**
@@ -78,6 +87,11 @@ export const DraftingChapterView: React.FC<DraftingChapterViewProps> = ({
   sourceViewportRef,
   onPlayerMounted,
   outlined = false,
+  commentCountsByVerse,
+  pericopeStartComments,
+  externalVerseSelection,
+  canAddComment,
+  onOpenVerseComments,
 }) => {
   const hasPlayer = Boolean(playback && chapterVerseRefs);
   useEffect(() => {
@@ -213,13 +227,18 @@ export const DraftingChapterView: React.FC<DraftingChapterViewProps> = ({
       <ChapterEditor
         bodyClassName={outlined ? 'rounded-r-md border-y border-r' : ''}
         bookCode={projectItem.bookCode}
+        canAddComment={canAddComment}
         chapterNumber={projectItem.chapterNumber}
         className='col-start-2 row-span-2 row-start-1 grid grid-rows-subgrid'
+        commentCountsByVerse={commentCountsByVerse}
         contentKey={contentKey}
+        externalVerseSelection={externalVerseSelection}
+        pericopeStartComments={pericopeStartComments}
         readOnly={readOnly}
         targetLanguage={projectItem.targetLanguage}
         verses={editorVerses}
         onActiveVerseChange={handleActiveVerseChange}
+        onOpenVerseComments={onOpenVerseComments}
         onVersesChange={handleVersesChange}
       />
     </div>

@@ -40,6 +40,8 @@ interface PericopeRteGroupProps {
   isAiThresholdMet: boolean;
   isAiActive: boolean;
   suggestionStatus: SuggestionStatus;
+  commentCountsByVerse?: Partial<Record<string, number>>;
+  onSelectVerseBadge?: (verseNumber: number) => void;
 }
 
 /**
@@ -72,6 +74,8 @@ export const PericopeRteGroup: React.FC<PericopeRteGroupProps> = ({
   isAiThresholdMet,
   isAiActive,
   suggestionStatus,
+  commentCountsByVerse,
+  onSelectVerseBadge,
 }) => {
   const { t } = useTranslation();
 
@@ -150,11 +154,20 @@ export const PericopeRteGroup: React.FC<PericopeRteGroupProps> = ({
   // Inside the active pericope a click changes nothing, so the page doesn't jump with every click.
   const handleVerseClick = useCallback(
     (verseNumber: number | undefined) => {
-      if (readOnly || isGroupActive) return;
+      if (readOnly) {
+        if (
+          onSelectVerseBadge &&
+          groupVerses.some(v => v.verseNumber === verseNumber) &&
+          verseNumber !== undefined
+        )
+          handleActiveVerseChange(verseNumber, { scroll: false });
+        return;
+      }
+      if (isGroupActive) return;
       const clicked = groupVerses.find(gv => gv.verseNumber === verseNumber) ?? groupVerses.at(0);
       if (clicked) handleActiveVerseChange(clicked.verseNumber);
     },
-    [readOnly, isGroupActive, groupVerses, handleActiveVerseChange]
+    [readOnly, isGroupActive, groupVerses, handleActiveVerseChange, onSelectVerseBadge]
   );
 
   // Inside the active pericope the active verse follows the caret, so the resource panel shows the
@@ -204,6 +217,7 @@ export const PericopeRteGroup: React.FC<PericopeRteGroupProps> = ({
         bookCode={bookCode}
         caretRequest={caretRequest}
         chapterNumber={chapterNumber}
+        commentCountsByVerse={commentCountsByVerse}
         contentKey={contentKey}
         continuedParagraph={continuedParagraph}
         readOnly={readOnly}
@@ -211,6 +225,7 @@ export const PericopeRteGroup: React.FC<PericopeRteGroupProps> = ({
         verses={editorVerses}
         onActiveVerseChange={handleCaretVerseChange}
         onKeyboardFocus={handleVerseClick}
+        onSelectVerseBadge={onSelectVerseBadge}
         onVerseClick={handleVerseClick}
         onVersesChange={handleVersesChange}
       />
