@@ -20,7 +20,7 @@ Add Wildebeest to the existing **Checks** tab and move Repeated Words to the sam
 <details>
 <summary>Fixture mockups — ignored findings and minimum severity</summary>
 
-![Show Ignored reveals the ignored pair in verse 11 with Undo Ignore](./fluent-checks-ignored.png)
+![Show Ignored reveals a project rule in verse 7 and a single ignored pair in verse 11](./fluent-checks-ignored.png)
 
 ![A minimum severity of 0.6 hides the repeated pair in verse 1 and retains the spacing issue in verse 4](./fluent-checks-severity.png)
 
@@ -71,7 +71,11 @@ Extend the [Chapter and Pericope overlay](https://github.com/eten-tech-foundatio
 
 Owl [counts offsets after lowercasing](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/owl/repeated_words.py#L117-L127). For `İ the the!`, its span `[3,10)` matches `orig` exactly but selects `he the!`. Preserve Fluent’s [pair lookup](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/highlight/repeated-pair.ts) using `repeatedWord` and the lowercased start offset. Underline only verified whole pairs, track them through edits and revalidate before removal. Keep all [right-click actions](https://github.com/eten-tech-foundation/fluent-web/issues/652).
 
-Resolve raw findings at display time. An occurrence rule overrides a user-wide rule, which overrides the `legitimate` default. Keep [Repeated Words keys](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/hooks/useResolvedFindings.ts) for normalized pairs and verse/pair/ordinal occurrences. Namespace new rules by check and offer **Ignore Everywhere** only for stable repeatable targets. Ignore and Undo update cached results immediately.
+### Ignore Everywhere
+
+For all new checks, save a personal rule in the current project matching the full `check` ID and exact `orig` text. Preserve case, whitespace and Unicode sequences. In verse 4, ignoring `␣,` leaves plain commas and other checks untouched. Confirm the text, check and project before saving. Omit the action if either field is missing or empty, or the finding awaits refresh.
+
+Keep [Repeated Words](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/hooks/useResolvedFindings.ts) cross-project for that user, with its normalized pairs and verse/pair/ordinal keys. In both cases, occurrence overrides take precedence over broader rules and then the `legitimate` default. Under **Show Ignored**, **Undo Ignore** restores one match. Reapplying **Ignore Everywhere** clears that exception. **Stop ignoring in project** removes the broader rule for a new check. Apply changes immediately to cached findings.
 
 Before first display, match the current chapter visit, selection, checked text and loaded suppression rules. Discard superseded passage replies. Reopening after auto-save must [never flash resolved findings](https://github.com/eten-tech-foundation/fluent-web/issues/278#issuecomment-5506769053) in the panel, dot or underlines.
 
@@ -81,6 +85,6 @@ Publish a catalogue of [executable selectors](https://github.com/BibleNLP/greek-
 
 Extend [`/debug`](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/flags/FeatureFlagsDiagnostics.tsx) with grouped checkboxes showing published and effective selections. Browser overrides and reset affect passage requests and manual refreshes. Isolate preview batches from scheduled results and timing. Automatic jobs always use deployment defaults.
 
-**Dev and QA** should exercise every runnable selector through Fluent with known findings and clean input. Test cross-verse quotes, both sides of the rarity threshold, non-BMP and combining characters, zero/one/multiple fixes, deletion, undo, existing ignores and right-click behavior. Verify chapter reopen, stale and overlapping responses, save bursts, manual refresh, timeout recovery, access denial and browser override isolation. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
+**Dev and QA** should exercise every runnable selector through Fluent with known findings and clean input. Test cross-verse quotes, both sides of the rarity threshold, non-BMP and combining characters, zero/one/multiple fixes, deletion, undo, existing ignores and right-click behavior. Verify exact matching, user and project isolation, cancellation, occurrence exceptions and reapplication. Test chapter reopen, stale and overlapping responses, save bursts, manual refresh, timeout recovery, access denial and browser override isolation. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
 
 **Product decisions** include layout, pending treatment, slider placement and persistence, whether Undo Ignore bypasses the cutoff, and production enablement order. Roll out tested selectors individually. Defer automatic corrections pending edit history and product review. Defer per-language settings until Wildebeest accepts them.
