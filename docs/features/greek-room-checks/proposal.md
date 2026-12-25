@@ -38,14 +38,20 @@ Pin and test [Greek Room at `e277571`](https://github.com/BibleNLP/greek-room/tr
 
 | Scope | Input and timing | Proposed checks |
 | --- | --- | --- |
-| Passage | Current editor chapter on entry and after each successful auto-save | Owl Repeated Words, Wildebeest encoding, suspicious characters, punctuation spacing, clusters, unexpected punctuation and unpaired delimiters |
+| Passage | Current editor chapter on entry and after each successful auto-save | Owl Repeated Words, Wildebeest encoding, suspicious characters, punctuation spacing, clusters and unpaired delimiters |
 | Corpus | Consistent project-wide capture of saved translations at job start, scheduled or manual | Wildebeest rare characters |
 
 Send ordered verse records with unique IDs. A chapter lets paired punctuation match across verses, though quotations spanning chapters can still be flagged.
 
 1. `fluent-web` sends the project unit, selected check IDs and, for passage checks, the current verses. Skip empty drafts and read-only views.
 2. `fluent-api` resolves the owning project and enforces [AI tools permission and project access](https://github.com/eten-tech-foundation/fluent-api/blob/12e71cd2/src/domains/ai-tools/ai-tools.route.ts) on requests and result reads. It validates selector scope and supplies project context, target language code and any saved corpus.
-3. `fluent-ai` calls Owl’s `check_mcp` and Wildebeest’s `wb_check.check()` separately as selected. Keep Greek Room’s JSON-RPC internal and return validated findings in Fluent’s job envelope. Bound execution with a hard worker timeout. Report failures by scope so successful checks remain usable.
+3. `fluent-ai` calls Owl’s `check_mcp` and Wildebeest’s `wb_check.check()` separately as selected. Keep Greek Room’s JSON-RPC internal and return validated findings in Fluent’s job envelope. Enforce a hard worker timeout. Report failed calls separately so successful checks remain usable.
+
+### Handling the pinned version
+
+**Owl [omits `result`](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/owl/repeated_words.py#L218-L231) on clean input.** Normalize that omission to `[]` only for an otherwise valid, error-free Owl `0.0.4` response matching the request. Surface errors and malformed responses as failures.
+
+**Unexpected Punctuation is blocked.** At this revision, `Try | this` [aborts the entire Wildebeest call](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L1325-L1332). Keep `punctuation:unexpected` unavailable until that case runs safely alongside other checks and `शब्द|` returns its danda suggestion. Explicitly map the latter’s `punctuation:repair:vertical line:danda` finding to the unexpected punctuation selector, preserving the full check ID.
 
 **Mixed Scripts is blocked.** On identical input, `gr-wb-check` flags Cyrillic “а” in “аnd”. The [Python path](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L2339-L2344) skips the [script count aggregation](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L2407-L2415) used by the CLI. Keep `script` unavailable until a tested Python integration returns the expected span and replacement.
 
@@ -61,7 +67,9 @@ Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/gre
 
 Preserve [each finding’s](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L124-L156) selector, specific `check`, `sntId`, `orig`, spans, severity, check metadata and every `actionMenu` substitute and confidence. Verse 7’s `,.` offers **Use period** and **Use comma**. An empty substitute deletes the span.
 
-Extend the [Chapter and Pericope overlay](https://github.com/eten-tech-foundation/fluent-web/pull/654) beyond word pairs. Convert half-open Unicode code-point spans to UTF-16 editor positions. Before applying a choice, verify editability, checked verse identity, bounds and exact original text. Reject ambiguous spans. Use normal editor undo and auto-save. Verse view uses the panel. Preserve Repeated Words tracking through edits and [right-click actions](https://github.com/eten-tech-foundation/fluent-web/issues/652).
+Extend the [Chapter and Pericope overlay](https://github.com/eten-tech-foundation/fluent-web/pull/654) beyond word pairs. Convert Wildebeest’s half-open Unicode code-point spans to UTF-16 editor positions. Before applying a choice, verify editability, checked verse identity, bounds and exact original text. Reject ambiguous spans. Use normal editor undo and auto-save. Verse view uses the panel.
+
+Owl [counts offsets after lowercasing](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/owl/repeated_words.py#L117-L127). For `İ the the!`, its span `[3,10)` matches `orig` exactly but selects `he the!`. Preserve Fluent’s [pair lookup](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/highlight/repeated-pair.ts) using `repeatedWord` and the lowercased start offset. Underline only verified whole pairs, track them through edits and revalidate before removal. Keep all [right-click actions](https://github.com/eten-tech-foundation/fluent-web/issues/652).
 
 Resolve raw findings at display time. An occurrence rule overrides a user-wide rule, which overrides the `legitimate` default. Keep [Repeated Words keys](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/hooks/useResolvedFindings.ts) for normalized pairs and verse/pair/ordinal occurrences. Namespace new rules by check and offer **Ignore Everywhere** only for stable repeatable targets. Ignore and Undo update cached results immediately.
 
