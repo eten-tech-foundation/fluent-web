@@ -26,7 +26,7 @@ Add Wildebeest to the existing **Checks** tab and move Repeated Words to the sam
 
 </details>
 
-The mockups use Greek Room output, including a script finding the CLI returns and the Python call misses at this revision. Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
+The mockups use Greek Room output. The script finding in verse 4 comes from the command-line tool. Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
 
 Show **Last corpus refresh** and **Refresh checks** when corpus checks are selected. Verse 10 illustrates a saved finding for “gøld” after the translator changed it to “gold”. Show the checked excerpt muted with **Awaiting refresh**, no underline, no active dot contribution and no correction. Keep matching verses visible. Flag changed coverage even when the old verse had zero findings.
 
@@ -34,11 +34,11 @@ Show **Last corpus refresh** and **Refresh checks** when corpus checks are selec
 
 ## Running the checks
 
-Pin and test [Greek Room at `e277571`](https://github.com/BibleNLP/greek-room/tree/e277571/greekroom) (format `0.0.4`). This upgrades [fluent-ai’s locked dependency](https://github.com/eten-tech-foundation/fluent-ai/blob/42e90a2/uv.lock) from 0.0.20. Add a shared endpoint alongside the existing Repeated Words route so older clients keep working during migration.
+The reference baseline is [Greek Room at `e277571`](https://github.com/BibleNLP/greek-room/tree/e277571/greekroom) (format `0.0.4`). When upgrading [fluent-ai’s locked dependency](https://github.com/eten-tech-foundation/fluent-ai/blob/42e90a2/uv.lock) from 0.0.20, pin the exact revision and test it through Python before enabling checks. Add a shared endpoint alongside the existing Repeated Words route so older clients keep working during migration.
 
 | Scope | Input and timing | Proposed checks |
 | --- | --- | --- |
-| Passage | Current editor chapter on entry and after each successful auto-save | Owl Repeated Words, Wildebeest encoding, suspicious characters, punctuation spacing, clusters and unpaired delimiters |
+| Passage | Current editor chapter on entry and after each successful auto-save | Owl Repeated Words, Wildebeest encoding, suspicious characters, mixed scripts, punctuation spacing, unexpected punctuation, clusters and unpaired delimiters |
 | Corpus | Consistent project-wide capture of saved translations at job start, scheduled or manual | Wildebeest rare characters |
 
 Send ordered verse records with unique IDs. A chapter lets paired punctuation match across verses, though quotations spanning chapters can still be flagged.
@@ -47,15 +47,17 @@ Send ordered verse records with unique IDs. A chapter lets paired punctuation ma
 2. `fluent-api` resolves the owning project and enforces [AI tools permission and project access](https://github.com/eten-tech-foundation/fluent-api/blob/12e71cd2/src/domains/ai-tools/ai-tools.route.ts) on requests and result reads. It validates selector scope and supplies project context, target language code and any saved corpus.
 3. `fluent-ai` calls Owl’s `check_mcp` and Wildebeest’s `wb_check.check()` separately as selected. Keep Greek Room’s JSON-RPC internal and return validated findings in Fluent’s job envelope. Enforce a hard worker timeout. Report failed calls separately so successful checks remain usable.
 
-### Handling the pinned version
+### Verifying the Python integration
 
-**Owl [omits `result`](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/owl/repeated_words.py#L218-L231) on clean input.** Normalize that omission to `[]` only for an otherwise valid, error-free Owl `0.0.4` response matching the request. Surface errors and malformed responses as failures.
+Keep Unexpected Punctuation and Mixed Scripts unavailable in Fluent on the reference baseline. Enable each independently once its examples pass through `wb_check.check()` on the pinned revision.
 
-**Unexpected Punctuation is blocked.** At this revision, `Try | this` [aborts the entire Wildebeest call](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L1325-L1332). Keep `punctuation:unexpected` unavailable until that case runs safely alongside other checks and `शब्द|` returns its danda suggestion. Explicitly map the latter’s `punctuation:repair:vertical line:danda` finding to the unexpected punctuation selector, preserving the full check ID.
+**Unexpected Punctuation (`punctuation:unexpected`).** Run it alongside the punctuation cluster check on `Try | this,.`. Verify that Fluent receives both the `|` and `,.` findings. For `शब्द|`, verify the danda suggestion (`।`). Map `punctuation:repair:vertical line:danda` to the unexpected punctuation selector and preserve the full check ID.
 
-**Mixed Scripts is blocked.** On identical input, `gr-wb-check` flags Cyrillic “а” in “аnd”. The [Python path](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L2339-L2344) skips the [script count aggregation](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L2407-L2415) used by the CLI. Keep `script` unavailable until a tested Python integration returns the expected span and replacement.
+**Mixed Scripts (`script`).** Use a fresh `TextCorpus` for each chapter so only that chapter determines the dominant script. In `Light аnd day`, verify the word span `[6,9)`, the `minorityScriptSpan` covering the Cyrillic “а” at `[6,7)` and the suggested replacement `and` with a Latin “a”.
 
-**Rare Character needs 50,000 characters.** Below that [threshold](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L1352-L1374), Greek Room silently returns no findings. Check the batch’s `TextCorpus.total_char_count` and explicitly return **Insufficient text**. Reserve a clean result for completed analysis.
+**Repeated Words.** Treat a missing `result` as `[]` only for an otherwise valid, error-free Owl `0.0.4` response matching the request. Surface errors and malformed responses as failures.
+
+**Rare Character.** Return **Insufficient text** when the batch’s `TextCorpus.total_char_count` is below 50,000. Reserve a clean result for completed analysis.
 
 ## Project-wide refresh
 
@@ -67,9 +69,9 @@ Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/gre
 
 Preserve [each finding’s](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L124-L156) selector, specific `check`, `sntId`, `orig`, spans, severity, check metadata and every `actionMenu` substitute and confidence. Verse 7’s `,.` offers both `.` and `,`. An empty substitute deletes the span. Show no correction control when there are no options, as with the rare character in verse 10.
 
-Extend the [Chapter and Pericope overlay](https://github.com/eten-tech-foundation/fluent-web/pull/654) beyond word pairs. Convert Wildebeest’s half-open Unicode code-point spans to UTF-16 editor positions. Before applying a choice, verify editability, checked verse identity, bounds and exact original text. Reject ambiguous spans. Use normal editor undo and auto-save. Verse view uses the panel.
+Extend the Chapter and Pericope overlay beyond word pairs. Convert Wildebeest’s half-open Unicode code-point spans to UTF-16 editor positions. Before applying a choice, verify editability, checked verse identity, bounds and exact original text. Reject ambiguous spans. Use normal editor undo and auto-save. Verse view uses the panel.
 
-Owl [counts offsets after lowercasing](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/owl/repeated_words.py#L117-L127). For `İ the the!`, its span `[3,10)` matches `orig` exactly but selects `he the!`. Preserve Fluent’s [pair lookup](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/highlight/repeated-pair.ts) using `repeatedWord` and the lowercased start offset. Underline only verified whole pairs, track them through edits and revalidate before removal. Keep all [right-click actions](https://github.com/eten-tech-foundation/fluent-web/issues/652).
+Owl uses offsets in lowercased text. In `İ the the!`, lowercasing expands `İ` by one code point. Applying `[3,10)` directly to the original text selects `he the!` even though it matches `orig`. Preserve Fluent’s [pair lookup](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/highlight/repeated-pair.ts) using `repeatedWord` and the lowercased start offset. Underline only verified whole pairs, track them through edits and revalidate before removal. Keep all [right-click actions](https://github.com/eten-tech-foundation/fluent-web/issues/652).
 
 ### Ignore Everywhere
 
@@ -81,7 +83,7 @@ Before first display, match the current chapter visit, selection, checked text a
 
 ## Configuration and release
 
-Publish a catalogue of [executable selectors](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/greekroom/wildebeest/wb_analysis.py#L1419-L1438) with scope, availability and separate passage and corpus deployment defaults. Reject broad parent IDs and unavailable checks. Keep the existing `repeatedWordCheck` feature flag for Repeated Words. Show **Checks** when any check is enabled. Ask Greek Room for versioned scope metadata to validate this mapping.
+Publish a catalogue of executable selectors with scope, availability and separate passage and corpus deployment defaults. Reject broad parent IDs and unavailable checks. Keep the existing `repeatedWordCheck` feature flag for Repeated Words. Show **Checks** when any check is enabled. Ask Greek Room for versioned scope metadata to validate this mapping.
 
 Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/flags/FeatureFlagsDiagnostics.tsx). Reuse the **Published** and **Effective** columns and per-check radio groups with **Default (from API)**, **Force on** and **Force off**. Default clears one browser override. **Reset all to default** clears all overrides. Overrides affect only passage requests and manual refreshes. Automatic jobs use deployment defaults. Keep preview batches separate from scheduled results and timing.
 
