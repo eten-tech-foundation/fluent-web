@@ -11,7 +11,7 @@ Add Wildebeest to the existing **Checks** tab and move Repeated Words to the sam
 
 ![Current Repeated Words panel with the repeated pair underlined in verse 1](./fluent-checks-before.png)
 
-![Layout A groups findings by check, with separate sections for Mixed Scripts and Punctuation Spacing](./fluent-checks-layout-a.png)
+![Layout A groups findings by check, with separate sections for the script and comma spacing findings in verse 4](./fluent-checks-layout-a.png)
 
 ![Layout B groups both findings under verse 4 and offers two punctuation fixes in verse 7](./fluent-checks-layout-b.png)
 
@@ -26,7 +26,7 @@ Add Wildebeest to the existing **Checks** tab and move Repeated Words to the sam
 
 </details>
 
-These examples use fixtures. Mixed Scripts depends on a Python fix described below. Rare Character offers no correction at this revision. Omit the mockup’s disabled **Fix** button whenever no suggestion exists.
+The mockups use Greek Room output, including a script finding the CLI returns and the Python call misses at this revision. Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
 
 Show **Last corpus refresh** and **Refresh checks** when corpus checks are selected. Verse 10 illustrates a saved finding for “gøld” after the translator changed it to “gold”. Show the checked excerpt muted with **Awaiting refresh**, no underline, no active dot contribution and no correction. Keep matching verses visible. Flag changed coverage even when the old verse had zero findings.
 
@@ -65,7 +65,7 @@ Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/gre
 
 ## Editing and ignores
 
-Preserve [each finding’s](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L124-L156) selector, specific `check`, `sntId`, `orig`, spans, severity, check metadata and every `actionMenu` substitute and confidence. Verse 7’s `,.` offers **Use period** and **Use comma**. An empty substitute deletes the span.
+Preserve [each finding’s](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L124-L156) selector, specific `check`, `sntId`, `orig`, spans, severity, check metadata and every `actionMenu` substitute and confidence. Verse 7’s `,.` offers both `.` and `,`. An empty substitute deletes the span. Show no correction control when there are no options, as with the rare character in verse 10.
 
 Extend the [Chapter and Pericope overlay](https://github.com/eten-tech-foundation/fluent-web/pull/654) beyond word pairs. Convert Wildebeest’s half-open Unicode code-point spans to UTF-16 editor positions. Before applying a choice, verify editability, checked verse identity, bounds and exact original text. Reject ambiguous spans. Use normal editor undo and auto-save. Verse view uses the panel.
 
