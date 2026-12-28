@@ -62,6 +62,22 @@ check here never replaces one in the API.
   Admin back to the Projects tab of the project organization";
   `src/features/projects/components/AssignProjectUser.test.tsx` › "offers only users of the project
   organization" and "invites into the project organization and names it in the invitation".
+- Whoever manages a project (`canManageProject`) adds people without an email address in the Invite
+  by Link tab of the project team, as a Project Translator or a Project Observer
+  (`ACCESS_USER_ROLES` in `src/features/projects/hooks/useAccessUsers.ts`). These Project-Level
+  Users never manage a project. fluent-api answers 409 to a name that another Project-Level User of
+  the project has. A member with an account can still have the same name, so tell people apart by id,
+  never by name. Whoever has their Access Link can sign in as them, so the link only exists while
+  the dialog shows it: it never goes to an address, the browser's storage or a log. Tests:
+  `src/features/projects/components/AssignProjectUsers.inviteByLink.test.tsx` › "comes after the two
+  other tabs and asks only for a name and a role", "shows a repeated name next to the field" and
+  "opens on the tabs again after %s"; `src/features/projects/hooks/useAccessUsers.test.tsx` ›
+  "forgets the link when the screen closes";
+  `src/features/projects/components/MilestoneDetailPage.selectAll.test.tsx` › "keeps the people of a
+  chapter when others in the project have the same names".
+- The project team is in order of display name. fluent-api sorts it by username, which for a
+  Project-Level User is a random code. Test: `src/features/projects/hooks/useProjectUsers.test.tsx`
+  › "sorts the team by the name on the screen, with numbers in order".
 - Opening a chapter from Milestone Detail goes to the editable `/translation` route when the user
   is its drafter in Draft, its peer checker in Peer Check, or the chapter is past peer check
   (`isPostPeerStage` in `src/features/projects/hooks/useProjectWorkflow.ts`);

@@ -275,10 +275,10 @@ export const MilestoneDetailPage: React.FC<MilestoneDetailPageProps> = ({
 
       if (firstSelectedAssignment) {
         const drafterUser = projectUsers?.find(
-          pu => pu.displayName === firstSelectedAssignment.assignedUser?.displayName
+          pu => pu.userId === firstSelectedAssignment.assignedUser?.id
         );
         const peerCheckerUser = projectUsers?.find(
-          pu => pu.displayName === firstSelectedAssignment.peerChecker?.displayName
+          pu => pu.userId === firstSelectedAssignment.peerChecker?.id
         );
 
         setSelectedDrafter(drafterUser ? drafterUser.userId.toString() : '');

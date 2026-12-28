@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Check, ChevronDown, Loader2, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  LinkIcon,
+  Loader2,
+  Plus,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { Button } from '@/components/ui/button';
@@ -25,6 +35,7 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { UserMultiSelect } from '@/components/UserMultiSelect';
+import { type CreatedAccessUser } from '@/features/projects/hooks/useAccessUsers';
 import {
   isRemovableAssignmentForUser,
   useAddProjectUsers,
@@ -42,6 +53,9 @@ import {
   type User,
 } from '@/lib/types';
 import { useAppStore } from '@/store/store';
+
+import { AccessUserCreated } from './AccessUserCreated';
+import { InviteByLinkForm } from './InviteByLinkForm';
 
 interface AssignProjectUsersProps {
   projectId: number;
@@ -61,7 +75,7 @@ interface AssignProjectUsersProps {
 const inviteEmailSchema = z.string().email();
 const ALREADY_EXISTS_MESSAGE = 'A user with this email already exists.';
 
-type AddUserTab = 'existing' | 'invite';
+type AddUserTab = 'existing' | 'invite' | 'link';
 
 export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
   projectId,
@@ -75,6 +89,7 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
   onCloseAddUser,
   referenceHeight,
 }) => {
+  const { t } = useTranslation();
   const { userdetail } = useAppStore();
 
   const [selectedUsersToAdd, setSelectedUsersToAdd] = useState<number[]>([]);
@@ -102,6 +117,9 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
   const [inviteDisplayName, setInviteDisplayName] = useState('');
   const [inviteRole, setInviteRole] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  // Whoever was just invited by link. Their link takes the place of the tabs.
+  const [createdUser, setCreatedUser] = useState<CreatedAccessUser | null>(null);
+  const visibleTab = createdUser ? null : activeTab;
 
   const [removeTarget, setRemoveTarget] = useState<ProjectUser | null>(null);
   const [removeBlockedReason, setRemoveBlockedReason] = useState<string | null>(null);
@@ -448,7 +466,18 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
             }
           }}
         >
-          <TableCell className='text-foreground py-2.5 pl-4 text-sm'>{pu.displayName}</TableCell>
+          <TableCell className='text-foreground py-2.5 pl-4 text-sm'>
+            {/* The badge goes under a name that leaves it no room, so the row stays as wide. */}
+            <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+              <span className='min-w-0 truncate'>{pu.displayName}</span>
+              {pu.kind === 'project_level' && (
+                <span className='bg-accent text-accent-foreground inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold'>
+                  <LinkIcon className='size-[11px]' strokeWidth={2.5} />
+                  {t('accessLink.label', 'Access link')}
+                </span>
+              )}
+            </div>
+          </TableCell>
           <TableCell className='text-foreground py-2.5 pr-11 text-sm'>
             {isOwnRow ? (
               <span>{getDisplayRole(pu.roleName)}</span>
@@ -709,7 +738,9 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
       >
         <DialogContent
           aria-describedby={undefined}
-          className='w-[420px] max-w-[90vw] gap-0 p-0 [&>button]:hidden'
+          className='max-h-[90vh] w-[420px] max-w-[90vw] gap-0 overflow-y-auto p-0 [&>button]:hidden'
+          // Runs however the dialog closes, by the browser's Back too, once it is off the screen.
+          onCloseAutoFocus={() => setCreatedUser(null)}
           onInteractOutside={e => e.preventDefault()}
         >
           {/* Header */}
@@ -726,7 +757,7 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
           </div>
 
           {/* Tabs header */}
-          <div className='border-border flex border-b px-5'>
+          <div className='border-border flex border-b px-5' hidden={createdUser !== null}>
             <button
               className={`-mb-px border-b-2 px-1 py-2.5 text-sm font-semibold transition-colors ${
                 activeTab === 'existing'
@@ -749,10 +780,21 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
             >
               Invite by Email
             </button>
+            <button
+              className={`-mb-px ml-6 border-b-2 px-1 py-2.5 text-sm font-semibold transition-colors ${
+                activeTab === 'link'
+                  ? 'border-primary text-primary'
+                  : 'text-muted-foreground border-transparent'
+              }`}
+              type='button'
+              onClick={() => setActiveTab('link')}
+            >
+              {t('inviteByLink.tab', 'Invite by Link')}
+            </button>
           </div>
 
           {/* --- Existing User tab --- */}
-          {activeTab === 'existing' && (
+          {visibleTab === 'existing' && (
             <div className='flex flex-col gap-6 px-5 pt-5 pb-5'>
               <div className='flex flex-col gap-2'>
                 <Label className='gap-1' htmlFor='user-select'>
@@ -802,7 +844,7 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
           )}
 
           {/* --- Invite by Email tab --- */}
-          {activeTab === 'invite' && (
+          {visibleTab === 'invite' && (
             <div className='flex flex-col gap-6 px-5 pt-5 pb-5'>
               <div className='flex flex-col gap-2'>
                 <Label className='gap-1' htmlFor='invite-email'>
@@ -878,6 +920,12 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
               </div>
             </div>
           )}
+
+          {/* --- Invite by Link tab: hidden, not removed, so an answer on its way still counts --- */}
+          <div hidden={visibleTab !== 'link'}>
+            <InviteByLinkForm projectId={projectId} onCreated={setCreatedUser} />
+          </div>
+          {createdUser && <AccessUserCreated user={createdUser} onDone={handleCloseDialog} />}
         </DialogContent>
       </Dialog>
     </>
