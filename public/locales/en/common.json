@@ -199,6 +199,24 @@
   "assignmentUpdateFailed": "Failed to assign user",
   "sendToStage": "Send to {{stage}}",
   "markAsComplete": "Mark as Complete",
+  "accessLink": {
+    "label": "Access link",
+    "share": "Have them scan the QR code on their device, or send them the link.",
+    "qrCode": "QR code for the access link",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Your browser didn't allow the copy. The link is selected, so you can copy it yourself.",
+    "note": "Anyone with this link can sign in as <name/>."
+  },
+  "inviteByLink": {
+    "tab": "Invite by Link",
+    "help": "For someone without an email address. They sign in with a link or QR code you share, with no email or password.",
+    "namePlaceholder": "e.g. Yohana M, Team 2, Tablet 3",
+    "create": "Create",
+    "nameTaken": "\"<name/>\" is already used by someone with an access link in this project. Choose a different name.",
+    "addedTranslator": "<name/> was added to the project as a Translator.",
+    "addedObserver": "<name/> was added to the project as an Observer."
+  },
   "manageWorkflow": {
     "title": "Manage Workflow",
     "done": "Done",

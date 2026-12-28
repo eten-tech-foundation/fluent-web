@@ -258,3 +258,66 @@ describe('MilestoneDetailPage select all chapters (#658)', { timeout: 20_000 }, 
     }
   );
 });
+
+describe('MilestoneDetailPage people to assign (#663)', () => {
+  beforeEach(() => {
+    mutateAsync.mockReset();
+  });
+
+  const optionNames = async () =>
+    (await screen.findAllByRole('option')).map(option => option.textContent);
+
+  it('offers a Project-Level Translator as drafter and peer checker, and no Observer', async () => {
+    state.chapters = [chapter(1, 1, 'Genesis', 1)];
+    state.translators = [
+      translator(11, 'Ana'),
+      { ...translator(12, 'Tablet 3'), kind: 'project_level', roleName: ROLES.PROJECT_OBSERVER },
+      { ...translator(13, 'Team 2'), kind: 'project_level' },
+    ];
+    const { user } = renderPage();
+    await user.click(selectAll());
+    await user.click(screen.getByRole('button', { name: 'Assign' }));
+    const dialog = await screen.findByRole('dialog');
+    const [drafterPicker, peerCheckerPicker] = within(dialog).getAllByRole('combobox');
+
+    await user.click(peerCheckerPicker);
+    expect(await optionNames()).toEqual(['Ana', 'Team 2']);
+    await user.click(screen.getByRole('option', { name: 'Ana' }));
+    await user.click(drafterPicker);
+    expect(await optionNames()).toEqual(['Team 2']);
+    await user.click(screen.getByRole('option', { name: 'Team 2' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+      projectId: '5',
+      assignments: [{ chapterAssignmentId: 1, drafterId: 13, peerCheckerId: 11 }],
+    });
+  });
+
+  // A Project-Level User can have the same name as a member with an account.
+  it('keeps the people of a chapter when others in the project have the same names', async () => {
+    state.chapters = [
+      {
+        ...chapter(1, 1, 'Genesis', 1, 'draft'),
+        assignedUser: { id: 12, displayName: 'Yohana' },
+        peerChecker: { id: 14, displayName: 'Ana' },
+      },
+    ];
+    state.translators = [
+      translator(11, 'Yohana'),
+      { ...translator(12, 'Yohana'), kind: 'project_level' },
+      translator(13, 'Ana'),
+      { ...translator(14, 'Ana'), kind: 'project_level' },
+    ];
+    const { user } = renderPage();
+    await user.click(selectAll());
+    await user.click(screen.getByRole('button', { name: 'Assign' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+      projectId: '5',
+      assignments: [{ chapterAssignmentId: 1, drafterId: 12, peerCheckerId: 14 }],
+    });
+  });
+});

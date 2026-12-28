@@ -480,7 +480,7 @@ describe('AssignProjectUsers - #566 works in the project organization', () => {
 
     await user.click(screen.getByRole('button', { name: 'Invite by Email' }));
     await user.type(screen.getByLabelText(/Email Address/), 'new@example.com');
-    await user.type(screen.getByLabelText(/Display Name/), 'New Person');
+    await user.type(screen.getByRole('textbox', { name: /Display Name/ }), 'New Person');
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: 'Translator' }));
     await user.click(screen.getByRole('button', { name: 'Invite User' }));

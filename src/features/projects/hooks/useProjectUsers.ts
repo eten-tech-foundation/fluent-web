@@ -9,6 +9,8 @@ export interface ProjectUser {
   projectId: number;
   userId: number;
   displayName: string;
+  /** A Project-Level User signs in with an Access Link instead of an email and a password. */
+  kind?: 'standard' | 'project_level';
   roleID: number;
   roleName: string;
   addedAt?: string | null;
@@ -57,6 +59,13 @@ export const isRemovableAssignmentForUser = (
   return { clearDrafter, clearChecker, isRemovable: clearDrafter || clearChecker };
 };
 
+/**
+ * By the name on the screen, with "Tablet 2" before "Tablet 10". The API goes by username, which
+ * for a Project-Level User is a random code.
+ */
+const byDisplayName = (a: ProjectUser, b: ProjectUser): number =>
+  a.displayName.localeCompare(b.displayName, undefined, { numeric: true });
+
 // -------------------------
 // --- Fetch functions   ---
 // -------------------------
@@ -73,7 +82,7 @@ const fetchProjectUsers = async (projectId: number): Promise<ProjectUser[]> => {
   if (!res.ok) throw new Error('Failed to fetch project users');
 
   const users = (await res.json()) as ProjectUser[];
-  return users.filter(u => u.roleName !== ROLES.ORG_MANAGER);
+  return users.filter(u => u.roleName !== ROLES.ORG_MANAGER).sort(byDisplayName);
 };
 
 const addProjectUsers = async (
@@ -129,9 +138,7 @@ export const useAddProjectUsers = (projectId: number) => {
     onSuccess: newUsers => {
       queryClient.setQueryData<ProjectUser[]>(['projectUsers', projectId], prev => {
         const existing = prev ?? [];
-        return [...existing, ...newUsers].sort((a, b) =>
-          a.displayName.localeCompare(b.displayName)
-        );
+        return [...existing, ...newUsers].sort(byDisplayName);
       });
     },
     onError: () => {
