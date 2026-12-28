@@ -220,6 +220,21 @@
     "deleteFailed": "Failed to delete stage.",
     "reorderFailed": "Failed to reorder stages."
   },
+  "terms": {
+    "title": "Welcome to Fluent",
+    "signedInAs": "Signed in as <name/>",
+    "intro": "Fluent helps your team translate the Bible into your own language, together.",
+    "writeTitle": "Write in your language",
+    "writeText": "Translate one passage at a time, with the source text and helpful resources beside you.",
+    "checkTitle": "Check it together",
+    "checkText": "Your team and community read each draft and leave comments to make it clear and natural.",
+    "decideTitle": "You decide the words",
+    "decideText": "Some tools suggest wording with AI. Suggestions can be wrong, so your team reviews every word.",
+    "agreement": "By selecting Continue, you agree to the <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>.",
+    "continue": "Continue",
+    "changed": "The terms have changed. Please read them again before you continue.",
+    "saveFailed": "We couldn't save your answer. Check your connection and try again."
+  },
   "assistant": {
     "image": "[image]",
     "contextUnavailable": "Passage context unavailable.",

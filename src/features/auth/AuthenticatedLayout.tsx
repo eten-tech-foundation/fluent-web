@@ -6,6 +6,8 @@ import { Loader2 } from 'lucide-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SettingsModal } from '@/components/SettingsModal';
 import { Button } from '@/components/ui/button';
+import { pendingTermsVersion } from '@/features/auth/terms';
+import { TermsSplash } from '@/features/auth/TermsSplash';
 import { FlagOverrideChip } from '@/features/flags';
 import Header from '@/features/header/components/index';
 import { EditProfile } from '@/features/profile/components/EditProfile';
@@ -13,6 +15,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useRefreshUserDetail } from '@/hooks/useRefreshUserDetail';
 import { useGetUserDetailsMutation, useUpdateUser } from '@/hooks/useUsers';
 import { Logger } from '@/lib/services/logger';
+import { type User } from '@/lib/types';
 import { useAppStore } from '@/store/store';
 
 export function AuthenticatedLayout(): React.JSX.Element {
@@ -30,6 +33,13 @@ export function AuthenticatedLayout(): React.JSX.Element {
   const [userDetailsFetched, setUserDetailsFetched] = useState(false);
   const [fetchInitiated, setFetchInitiated] = useState(false);
   const [userDetailsFailed, setUserDetailsFailed] = useState(false);
+  // Set only when the app opens. The focus refresh below leaves it alone, so a change to the terms
+  // never takes the page away from someone at work.
+  const [pendingTerms, setPendingTerms] = useState<{
+    accountId: string;
+    user: User;
+    version: string;
+  } | null>(null);
 
   // Automatically refresh user details when tab regains focus (e.g., after role change in another browser window).
   // Only after the first load succeeds: until then the error screen's Try again is the one way to
@@ -66,6 +76,15 @@ export function AuthenticatedLayout(): React.JSX.Element {
     }
   }, [isLoading, isAuthenticated, navigate]);
 
+  // Another account can sign in from another tab while the terms are up. Load its profile, so
+  // nobody accepts them under someone else's name.
+  useEffect(() => {
+    if (!pendingTerms || !user?.id || user.id === pendingTerms.accountId) return;
+    setPendingTerms(null);
+    setUserDetailsFetched(false);
+    setFetchInitiated(false);
+  }, [pendingTerms, user?.id]);
+
   useEffect(() => {
     if (!isAuthenticated || !user?.email || fetchInitiated) return;
 
@@ -85,6 +104,8 @@ export function AuthenticatedLayout(): React.JSX.Element {
             await updateUserMutation.mutateAsync({ userData: userDetails });
           }
           applyUser(userDetails);
+          const version = pendingTermsVersion(userDetails);
+          if (version) setPendingTerms({ accountId: user.id, user: userDetails, version });
           setUserDetailsFetched(true);
         })();
       },
@@ -120,6 +141,14 @@ export function AuthenticatedLayout(): React.JSX.Element {
     );
   if (isFetchingUserDetails || !userDetailsFetched)
     return <LoadingScreen message='Loading user details...' />;
+  if (pendingTerms)
+    return (
+      <TermsSplash
+        user={pendingTerms.user}
+        version={pendingTerms.version}
+        onAccepted={() => setPendingTerms(null)}
+      />
+    );
 
   return (
     <ErrorBoundary>
