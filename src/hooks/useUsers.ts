@@ -119,7 +119,7 @@ const updateUser = async (userData: UpdateUserPayload): Promise<User> => {
   }
 };
 
-const getUserDetails = async (email: string): Promise<User> => {
+export const getUserDetails = async (email: string): Promise<User> => {
   const res = await fetch(`${config.api.url}/users/email/${email}`, {
     method: 'GET',
     credentials: 'include',

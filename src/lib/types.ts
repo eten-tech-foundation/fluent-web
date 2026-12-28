@@ -21,6 +21,12 @@ export interface User {
   lastActiveOrgId?: number | null;
   createdBy?: number;
   isActive?: boolean;
+  /** 'project_level' is a Project-Level User, who signs in with an Access Link. */
+  kind?: 'standard' | 'project_level';
+  /** The last version of the terms this user accepted. Only in the user's own profile. */
+  termsVersion?: string | null;
+  /** The version of the terms in force. Only in the user's own profile. */
+  currentTermsVersion?: string;
 }
 
 /** Client-augmented user stored in Zustand — tracks the role selected in the active org. */

@@ -101,6 +101,16 @@ check here never replaces one in the API.
   "PATCHes the org-users role endpoint (not /users/:id) when only the role changes";
   `src/components/UserModal.test.tsx` › "disables the role dropdown for the current user (D2
   self-change)".
+- A Project-Level User sees `TermsSplash` instead of the app until they accept the current terms
+  (`src/features/auth/terms.ts`). `AuthenticatedLayout.tsx` checks this only when the app opens:
+  the profile loads again on every window focus, and a check there would interrupt someone at work.
+  Continue sends the version the page opened with, never a newer one that came with a refresh, and
+  when the API answers that the terms changed, the page asks again. To change the terms, first
+  release the new text here, then change `CURRENT_TERMS_VERSION` in fluent-api. Tests:
+  `src/features/auth/AuthenticatedLayout.test.tsx` › "does not interrupt someone at work when the
+  terms change" and "sends the version the page opened with after the profile loads again";
+  `src/features/auth/TermsSplash.test.tsx` › "asks again with the new version when the terms change
+  while it is open".
 - Pages that need a session go under `src/routes/_authenticated/`. A `beforeLoad` does nothing
   while `context.auth.isLoading` is true, and every `returnTo` goes through `resolveReturnTo`
   (`src/features/auth/return-to.ts`), which only allows same-origin paths and never the login page.

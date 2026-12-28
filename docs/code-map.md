@@ -117,7 +117,8 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
   page, where a flag can be forced on or off in this browser (`flagOverrides.ts`).
   `FlagOverrideChip` stays on screen while an override is active.
 - `src/features/profile/` and `src/features/legal/`: the profile editor and the static legal
-  pages.
+  pages. Project-Level Users accept them in `src/features/auth/TermsSplash.tsx`, which calls
+  `POST /users/me/terms-acceptance`.
 
 ## Shared code
 
