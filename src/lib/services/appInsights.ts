@@ -26,6 +26,11 @@ class AppInsightsService {
   private isInitialized = false;
 
   constructor() {
+    // The address of an Access Link page holds a secret, so telemetry stays off there. Leaving the
+    // page is a full page load, and telemetry starts on the next one. The router ignores case, so
+    // this does too.
+    if (/^\/a\//i.test(window.location.pathname)) return;
+
     if (!config.monitoring.appInsightsConnectionString) {
       if (config.environment.isDevelopment) {
         console.warn(

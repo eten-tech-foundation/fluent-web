@@ -107,8 +107,23 @@ check here never replaces one in the API.
   Tests: `src/features/auth/route-guards.test.ts` › "falls back to the app home for non-internal
   returnTo targets" and "never redirects back into the login page itself";
   `src/features/auth/LoginPage.test.tsx` › "ignores non-internal returnTo targets after sign-in".
+- An Access Link (`/a/<token>`) signs in a Project-Level User, who has no email or password. Whoever
+  has the link can use it, so `src/features/auth/AccessLinkPage.tsx` takes the token out of the
+  address before it goes to the app or says that the link no longer works, and telemetry doesn't
+  start on that page (`src/lib/services/appInsights.ts`). `staticwebapp.config.json` answers `/a/*`
+  with `Referrer-Policy: no-referrer`. That rule needs its `rewrite`, because Azure
+  [applies no route rule](https://learn.microsoft.com/en-us/azure/static-web-apps/configuration#fallback-routes)
+  to a request that `navigationFallback` answers. Tests:
+  `src/features/auth/AccessLinkPage.test.tsx` › "signs in and goes to the app" and "says that an
+  invalid link no longer works"; `src/lib/services/appInsights.test.ts` › "does not start at %s,
+  which holds a secret". No test covers the header.
+- An Access Link only replaces another user's session after the person agrees. The API refuses the
+  sign-in with `OTHER_USER_SIGNED_IN` and both names, and the page asks before it sends
+  `replaceSession`. Tests: `src/features/auth/AccessLinkPage.test.tsx` › "asks before it replaces
+  another user" and "keeps the current user when they stay".
 - The session cookie is the only credential. API calls send `credentials: 'include'` and no keys
-  or tokens, because every `VITE_*` value ends up in the bundle. Aquifer and YouVersion data comes
+  or tokens, because every `VITE_*` value ends up in the bundle. The token of an Access Link only
+  goes to the sign-in that sets that cookie. Aquifer and YouVersion data comes
   through fluent-api's [`/aquifer`](https://github.com/eten-tech-foundation/fluent-api/tree/ce8cade6530329535b7ce4a1b248a66ac20b07d7/src/domains/aquifer-resources) and [`/youversion`](https://github.com/eten-tech-foundation/fluent-api/tree/ce8cade6530329535b7ce4a1b248a66ac20b07d7/src/domains/youversion) proxies. Tests:
   `src/features/resources/hooks/useYouVersion.test.ts` › "routes fetchYouVersionBibles through
   fluent-api proxy with credentials and no client API key header";

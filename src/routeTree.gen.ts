@@ -17,6 +17,7 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as LegalTermsRouteImport } from './routes/legal/terms'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
+import { Route as AChar123TokenChar125RouteImport } from './routes/a.{-$token}'
 import { Route as AuthenticatedDebugRouteImport } from './routes/_authenticated/debug'
 import { Route as AuthenticatedUsersIndexRouteImport } from './routes/_authenticated/users/index'
 import { Route as AuthenticatedProjectsIndexRouteImport } from './routes/_authenticated/projects/index'
@@ -66,6 +67,11 @@ const LegalPrivacyRoute = LegalPrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
   getParentRoute: () => LegalRoute,
+} as any)
+const AChar123TokenChar125Route = AChar123TokenChar125RouteImport.update({
+  id: '/a/{-$token}',
+  path: '/a/{-$token}',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedDebugRoute = AuthenticatedDebugRouteImport.update({
   id: '/debug',
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/debug': typeof AuthenticatedDebugRoute
+  '/a/{-$token}': typeof AChar123TokenChar125Route
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/organizations/': typeof AuthenticatedOrganizationsIndexRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/debug': typeof AuthenticatedDebugRoute
+  '/a/{-$token}': typeof AChar123TokenChar125Route
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/': typeof AuthenticatedIndexRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/debug': typeof AuthenticatedDebugRoute
+  '/a/{-$token}': typeof AChar123TokenChar125Route
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/debug'
+    | '/a/{-$token}'
     | '/legal/privacy'
     | '/legal/terms'
     | '/organizations/'
@@ -212,6 +222,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/debug'
+    | '/a/{-$token}'
     | '/legal/privacy'
     | '/legal/terms'
     | '/'
@@ -232,6 +243,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/_authenticated/debug'
+    | '/a/{-$token}'
     | '/legal/privacy'
     | '/legal/terms'
     | '/_authenticated/'
@@ -252,6 +264,7 @@ export interface RootRouteChildren {
   LegalRoute: typeof LegalRouteWithChildren
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  AChar123TokenChar125Route: typeof AChar123TokenChar125Route
 }
 
 declare module '@tanstack/react-router' {
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/legal/privacy'
       preLoaderRoute: typeof LegalPrivacyRouteImport
       parentRoute: typeof LegalRoute
+    }
+    '/a/{-$token}': {
+      id: '/a/{-$token}'
+      path: '/a/{-$token}'
+      fullPath: '/a/{-$token}'
+      preLoaderRoute: typeof AChar123TokenChar125RouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/debug': {
       id: '/_authenticated/debug'
@@ -441,6 +461,7 @@ const rootRouteChildren: RootRouteChildren = {
   LegalRoute: LegalRouteWithChildren,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  AChar123TokenChar125Route: AChar123TokenChar125Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

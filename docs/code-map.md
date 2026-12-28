@@ -26,12 +26,13 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
 
 - `src/main.tsx` creates the `QueryClient`, loads i18n and renders `AppRouter`.
 - `src/routes/` holds the TanStack file routes. `_authenticated.tsx` guards everything under
-  `src/routes/_authenticated/`, while `login`, `reset-password`, `accept-invitation` and `legal/`
-  are public. `src/routeTree.gen.ts` is generated from these files.
+  `src/routes/_authenticated/`, while `login`, `reset-password`, `accept-invitation`, `a.{-$token}`
+  (an Access Link) and `legal/` are public. `src/routeTree.gen.ts` is generated from these files.
 - `src/features/root/`: `AppRouter.tsx` builds the router's `auth` context from the session and
   the stored user. The error boundary and the not-found page live here too.
-- `src/features/auth/`: login, password reset and invitation pages, `AuthenticatedLayout.tsx`
-  (loads the user and opens the settings and profile modals) and `return-to.ts`.
+- `src/features/auth/`: login, password reset, invitation and Access Link pages,
+  `AuthenticatedLayout.tsx` (loads the user and opens the settings and profile modals) and
+  `return-to.ts`.
 - `src/features/header/` and `src/components/header/`: the header, main menu, user menu and
   organization switcher. The header also shows the role change and presence banners.
 - `src/components/RoleBasedHomePage.tsx` picks where a user lands: SuperAdmins go to
