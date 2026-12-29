@@ -1,6 +1,14 @@
 # Greek Room checks in Fluent
 
-Add Wildebeest to the existing **Checks** tab and move Repeated Words to the same finding format. Translators can review a chapter in reading order, choose a suggested correction or ignore a finding. Passage checks follow drafting. Checks that need the whole saved translation run separately so a project scan never holds up a save.
+Add Wildebeest to the existing **Checks** tab and move Repeated Words to the same finding format.
+
+## TL;DR
+
+- Recommend layout B, grouped by verse. Translators can review a chapter in reading order, apply a suggested correction or ignore a finding.
+- Check the current chapter on entry and after each successful auto-save. Saving never waits for checks.
+- Check rare characters across the saved project after a minimum interval or when a translator selects **Refresh checks**. Keep the last results visible and mark changed verses **Awaiting refresh**.
+- The editor starts automatic refreshes. If everyone closes the project before a refresh is due, the next drafting session picks it up.
+- `fluent-api` calls `fluent-ai` directly without a checks queue in either service. When all slots are busy, TanStack Query retries in the browser with exponential backoff.
 
 ## What translators see
 
@@ -39,13 +47,19 @@ The reference baseline is [Greek Room at `e277571`](https://github.com/BibleNLP/
 | Scope | Input and timing | Proposed checks |
 | --- | --- | --- |
 | Passage | Current editor chapter on entry and after each successful auto-save | Owl Repeated Words, Wildebeest encoding, suspicious characters, mixed scripts, punctuation spacing, unexpected punctuation, clusters and unpaired delimiters |
-| Corpus | Consistent project-wide capture of saved translations at job start, scheduled or manual | Wildebeest rare characters |
+| Corpus | Consistent snapshot of the saved translation when an automatic or manual refresh starts | Wildebeest rare characters |
 
 Send ordered verse records with unique IDs. A chapter lets paired punctuation match across verses, though quotations spanning chapters can still be flagged.
 
 1. `fluent-web` sends the project unit, selected check IDs and, for passage checks, the current verses. Skip empty drafts and read-only views.
 2. `fluent-api` resolves the owning project and enforces [AI tools permission and project access](https://github.com/eten-tech-foundation/fluent-api/blob/12e71cd2/src/domains/ai-tools/ai-tools.route.ts) on requests and result reads. It validates selector scope and supplies project context, target language code and any saved corpus.
-3. `fluent-ai` calls Owl’s `check_mcp` and Wildebeest’s `wb_check.check()` separately as selected. Keep Greek Room’s JSON-RPC internal and return validated findings in Fluent’s job envelope. Enforce a hard worker timeout. Report failed calls separately so successful checks remain usable.
+3. `fluent-api` calls `fluent-ai` directly for both scopes. Neither service queues checks. `fluent-ai` calls Owl’s `check_mcp` and Wildebeest’s `wb_check.check()` separately as selected. Keep Greek Room’s JSON-RPC internal and return validated findings inline in Fluent’s existing job envelope. Report failed calls separately so successful checks remain usable.
+
+### When the service is busy
+
+Limit concurrent checks in `fluent-ai` and reserve capacity for passage checks. Run each accepted batch in an isolated process. At the hard timeout, stop the process and wait for it to exit before releasing its slot.
+
+When no slot is available, `fluent-ai` immediately returns HTTP `503` with `Retry-After`. `fluent-api` passes both through. For these refusals, TanStack Query in `fluent-web` doubles the delay between attempts up to a cap. Honor a longer `Retry-After` and add a small random delay to spread retries apart. Keep checks pending during retries, cancel superseded requests and show a refresh error when the retry limit is reached.
 
 ### Verifying the Python integration
 
@@ -61,9 +75,11 @@ Keep Unexpected Punctuation and Mixed Scripts unavailable in Fluent on the refer
 
 ## Project-wide refresh
 
-`fluent-api` schedules one pending run per project at the later of the save time and last successful completion plus a minimum interval. Add a small project-specific delay. Subsequent saves join without pushing the deadline back. **Refresh checks** bypasses the interval and delay, subject to shared worker capacity. Serialize runs per project and schedule another run for saves after capture.
+The first save since the last snapshot makes a refresh pending. If the minimum interval since the last successful refresh has elapsed, the refresh is eligible at that save. Otherwise it becomes eligible when the interval ends. `fluent-web` adds a small project-specific delay to spread requests across projects. Further saves join the same refresh without moving the deadline. **Refresh checks** bypasses the interval and delay, subject to available capacity.
 
-Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L205-L216) per batch because checks mutate it. Publish the latest complete batch atomically in `fluent-api`, keyed by project, selector set and check version. Retain unfiltered findings, options, completion time and checked-text identities for every covered verse, including clean verses. Return only the requested chapter with checked excerpts. Poll for completion while drafting. Show pending, insufficient and error states distinctly. On failure retain the previous batch and timestamp.
+On opening or resuming the editor, `fluent-web` reads the last completion time and outstanding changes from `fluent-api`. If no editor is open when a refresh falls due, the next drafting session requests it immediately. Before starting, `fluent-api` rechecks whether an automatic refresh is due and allows only one refresh per project across tabs, users and API instances. If another translator already completed the same automatic refresh, return its results. Saves after capture remain pending for the next refresh.
+
+Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L205-L216) per batch because checks mutate it. Publish the latest complete batch atomically in `fluent-api`, keyed by project, selector set and check version. Retain unfiltered findings, options, completion time and checked-text identities for every covered verse, including clean verses. Return only the requested chapter with checked excerpts in the refresh response. Show pending, insufficient and error states distinctly. On failure retain the previous batch and timestamp.
 
 ## Editing and ignores
 
@@ -85,8 +101,10 @@ Before first display, match the current chapter visit, selection, checked text a
 
 Publish a catalogue of executable selectors with scope, availability and separate passage and corpus deployment defaults. Reject broad parent IDs and unavailable checks. Keep the existing `repeatedWordCheck` feature flag for Repeated Words. Show **Checks** when any check is enabled. Ask Greek Room for versioned scope metadata to validate this mapping.
 
-Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/flags/FeatureFlagsDiagnostics.tsx). Reuse the **Published** and **Effective** columns and per-check radio groups with **Default (from API)**, **Force on** and **Force off**. Default clears one browser override. **Reset all to default** clears all overrides. Overrides affect only passage requests and manual refreshes. Automatic jobs use deployment defaults. Keep preview batches separate from scheduled results and timing.
+Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/flags/FeatureFlagsDiagnostics.tsx). Reuse the **Published** and **Effective** columns and per-check radio groups with **Default (from API)**, **Force on** and **Force off**. Default clears one browser override. **Reset all to default** clears all overrides. Overrides affect only passage requests and manual refreshes. Automatic refreshes use deployment defaults. Keep preview batches separate from automatic results and timing.
 
-**Dev and QA** should exercise every runnable selector through Fluent with known findings and clean input. Test cross-verse quotes, both sides of the rarity threshold, non-BMP and combining characters, zero/one/multiple fixes, deletion, undo, existing ignores and right-click behavior. Verify exact matching, user and project isolation, cancellation, occurrence exceptions and reapplication. Test chapter reopen, stale and overlapping responses, save bursts, manual refresh, timeout recovery, access denial and browser override isolation. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
+**Dev and QA** should exercise every runnable selector through Fluent with known findings and clean input. Test cross-verse quotes, both sides of the rarity threshold, non-BMP and combining characters, zero/one/multiple fixes, deletion, undo, existing ignores and right-click behavior. Verify exact matching, user and project isolation, cancellation, occurrence exceptions and reapplication. Test chapter reopen, stale and overlapping responses, save bursts, manual refresh, timeout recovery, access denial and browser override isolation.
+
+Verify that simultaneous requests from multiple translators start one project scan and that reopening an overdue project triggers a refresh. Force capacity refusals and verify `Retry-After`, exponential backoff, cancellation, retry exhaustion and preservation of the last completed results. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
 
 **Product decisions** include layout, pending treatment, slider placement and persistence, whether Undo Ignore bypasses the cutoff, and production enablement order. Roll out tested selectors individually. Defer automatic corrections pending edit history and product review. Defer per-language settings until Wildebeest accepts them.
