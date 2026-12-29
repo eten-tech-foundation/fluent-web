@@ -1,40 +1,68 @@
 # Greek Room checks in Fluent
 
-Add Wildebeest to the existing **Checks** tab and move Repeated Words to the same finding format.
+Add Wildebeest checks for characters, scripts and punctuation to Fluent’s existing **Checks** tab. Use the same finding format for these checks and Repeated Words so translators can review what each check flagged, apply a suggested correction when available or ignore a finding.
 
 ## TL;DR
 
-- Recommend layout B, grouped by verse. Translators can review a chapter in reading order, apply a suggested correction or ignore a finding.
+- Choose one layout for the **Checks** tab. **Layout A** groups findings by check type. **Layout B** groups the same findings by verse and is recommended because translators can review everything flagged in a verse before moving on. The choice is open.
 - Check the current chapter on entry and after each successful auto-save. Saving never waits for checks.
 - Check rare characters across the saved project after a minimum interval or when a translator selects **Refresh checks**. Keep the last results visible and mark changed verses **Awaiting refresh**.
 - The editor starts automatic refreshes. If everyone closes the project before a refresh is due, the next drafting session picks it up.
 - `fluent-api` calls `fluent-ai` directly without a checks queue in either service. When all slots are busy, TanStack Query retries in the browser with exponential backoff.
 
-## What translators see
+## How the Checks tab could be organized
 
-**Recommend layout B, grouped by verse.** In Psalm 19:4 the translator can review a lookalike letter and a misplaced space together. Layout A extends the [current accordion](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/components/ChecksPanel.tsx) for translators who prefer reviewing one check at a time. Both keep **Show Ignored** and **Undo Ignore** below active findings.
+- **Layout A groups by check type.** Each check has its own expandable section, so a translator can review one kind of issue at a time. In Psalm 19, the lookalike letter and the misplaced space in verse 4 appear in separate sections. This extends the [current accordion](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/checks/components/ChecksPanel.tsx).
+- **Layout B groups by verse.** Each expandable section holds the findings for one verse. The letter and spacing findings are together under **Verse 4**, so the translator can review them in context and continue through the chapter in reading order.
+
+Both layouts offer the same checks and actions, with **Show Ignored** and **Undo Ignore** below active findings. The examples also show a saved rare-character finding marked **Awaiting refresh** after its verse changed, and how **Minimum severity** can hide lower-severity findings.
+
+### Product decisions for this review
+
+- **Choose the layout.** Should the tab group findings by verse as recommended, or by check type?
+- Is **Awaiting refresh** the right way to show a finding from an older version of a verse?
+- How should the tab flag a changed verse when the last project scan found nothing in it?
+- Where should the **Minimum severity** slider go, and should Fluent remember the setting?
+- Should **Undo Ignore** make a restored finding visible when it falls below the cutoff? Engineering should confirm how the interaction works before it is enabled.
+- In what order should the checks be enabled in production?
+
+Product and Engineering should also resolve the [open project-wide refresh questions](#open-refresh-questions).
+
+The Psalm 19 mockups use Greek Room output. The mixed-script finding in verse 4 comes from the command-line tool. It illustrates the proposed display. In Fluent, Mixed Scripts stays unavailable until it passes the [Python integration checks](#verifying-the-python-integration).
 
 <details>
-<summary>Compare fixture mockups of Psalm 19 — current panel, layout A and layout B</summary>
+<summary>Psalm 19 layout comparison (current panel, A by check type, B by verse)</summary>
+
+**Current Checks tab in the Psalm 19 example.** The Repeated Words section shows “the the” in verse 1, with the pair underlined in the draft.
 
 ![Current Repeated Words panel with the repeated pair underlined in verse 1](./fluent-checks-before.png)
 
+**Layout A groups by check type.** Verse 4 appears twice, once in the **Script** section and once in the **Punctuation** spacing section.
+
 ![Layout A groups findings by check, with separate sections for the script and comma spacing findings in verse 4](./fluent-checks-layout-a.png)
+
+**Layout B groups by verse (recommended).** A single **Verse 4** heading contains both findings. The punctuation finding under **Verse 7** shows two correction choices.
 
 ![Layout B groups both findings under verse 4 and offers two punctuation fixes in verse 7](./fluent-checks-layout-b.png)
 
 </details>
 
 <details>
-<summary>Fixture mockups — ignored findings and minimum severity</summary>
+<summary>Ignored findings and minimum severity (features shared by both layouts)</summary>
+
+These are separate examples using layout B. For new checks, **Ignore Everywhere** creates a personal rule for the current project. For Repeated Words, it applies across projects for that user.
+
+**Show Ignored in layout B.** Below the active findings, verse 7 shows a match from a project ignore rule with **Undo Ignore** and **Stop ignoring in project**. The ignore in verse 11 applies only to that occurrence of the repeated pair.
 
 ![Show Ignored reveals a project rule in verse 7 and a single ignored pair in verse 11](./fluent-checks-ignored.png)
+
+**Minimum severity at 0.6 in layout B.** The slider sits at the bottom. Verse 1’s repeated pair is hidden from the panel and loses its underline in the draft. Verse 4’s spacing finding stays visible.
 
 ![A minimum severity of 0.6 hides the repeated pair in verse 1 and retains the spacing issue in verse 4](./fluent-checks-severity.png)
 
 </details>
 
-The mockups use Greek Room output. The script finding in verse 4 comes from the command-line tool. Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
+Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
 
 Show **Last corpus refresh** and **Refresh checks** when corpus checks are selected. Verse 10 illustrates a saved finding for “gøld” after the translator changed it to “gold”. Show the checked excerpt muted with **Awaiting refresh**, no underline, no active dot contribution and no correction. Keep matching verses visible. Flag changed coverage even when the old verse had zero findings.
 
@@ -81,6 +109,10 @@ On opening or resuming the editor, `fluent-web` reads the last completion time a
 
 Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L205-L216) per batch because checks mutate it. Publish the latest complete batch atomically in `fluent-api`, keyed by project, selector set and check version. Retain unfiltered findings, options, completion time and checked-text identities for every covered verse, including clean verses. Return only the requested chapter with checked excerpts in the refresh response. Show pending, insufficient and error states distinctly. On failure retain the previous batch and timestamp.
 
+### Open refresh questions
+
+Product and Engineering should confirm what triggers the first automatic refresh when a project has no saved check results yet, and what results should stay visible if a new refresh returns **Insufficient text** after a successful scan.
+
 ## Editing and ignores
 
 Preserve [each finding’s](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L124-L156) selector, specific `check`, `sntId`, `orig`, spans, severity, check metadata and every `actionMenu` substitute and confidence. Verse 7’s `,.` offers both `.` and `,`. An empty substitute deletes the span. Show no correction control when there are no options, as with the rare character in verse 10.
@@ -107,4 +139,4 @@ Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-fo
 
 Verify that simultaneous requests from multiple translators start one project scan and that reopening an overdue project triggers a refresh. Force capacity refusals and verify `Retry-After`, exponential backoff, cancellation, retry exhaustion and preservation of the last completed results. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
 
-**Product decisions** include layout, pending treatment, slider placement and persistence, whether Undo Ignore bypasses the cutoff, and production enablement order. Roll out tested selectors individually. Defer automatic corrections pending edit history and product review. Defer per-language settings until Wildebeest accepts them.
+Roll out tested selectors individually. Defer automatic corrections pending edit history and product review. Defer per-language settings until Wildebeest accepts them.
