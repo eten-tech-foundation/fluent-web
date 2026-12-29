@@ -128,7 +128,17 @@ Before first display, match the current chapter visit, selection, checked text a
 
 ## Configuration and release
 
-Publish a catalogue of executable selectors with scope, availability and separate passage and corpus deployment defaults. Reject broad parent IDs and unavailable checks. Keep the existing `repeatedWordCheck` feature flag for Repeated Words. Show **Checks** when any check is enabled. Ask Greek Room for versioned scope metadata to validate this mapping.
+`fluent-api` should give the editor a list of individual checks, including those turned off by default. For each check, the list should answer three questions.
+
+- **What text does it need?** Specify either the current chapter (passage) or the whole saved translation (corpus).
+- **Can Fluent run it?** The API rejects requests for unavailable checks, even if a tester tries to turn one on.
+- **Is it on by default?** Each deployment has separate default lists for chapter checks and project-wide scans. Testers can try an available check before it is on by default.
+
+Use individual check IDs in both the default lists and requests. For a chapter, the API can accept `GreekRoom:Wildebeest:character:suspicious` to check for suspicious characters. It must reject the broader ID `GreekRoom:Wildebeest:character` because that would also run **Rare Character**, which needs the whole project.
+
+Keep the existing `repeatedWordCheck` feature flag for Repeated Words. Show the **Checks** tab whenever at least one check is enabled.
+
+Fluent will initially specify how much text each check needs. Ask Greek Room to publish those requirements for each library version so Fluent can verify its list when upgrading.
 
 Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-foundation/fluent-web/blob/f8e8e70/src/features/flags/FeatureFlagsDiagnostics.tsx). Reuse the **Published** and **Effective** columns and per-check radio groups with **Default (from API)**, **Force on** and **Force off**. Default clears one browser override. **Reset all to default** clears all overrides. Overrides affect only passage requests and manual refreshes. Automatic refreshes use deployment defaults. Keep preview batches separate from automatic results and timing.
 
