@@ -6,8 +6,8 @@ Add Wildebeest checks for characters, scripts and punctuation to Fluent’s exis
 
 - Choose one layout for the **Checks** tab. **Layout A** groups findings by check type. **Layout B** groups the same findings by verse and is recommended because translators can review everything flagged in a verse before moving on. The choice is open.
 - Check the current chapter on entry and after each successful auto-save. Saving never waits for checks.
-- Check rare characters across the saved project after a minimum interval or when a translator selects **Refresh checks**. Keep the last results visible and mark changed verses **Awaiting refresh**.
-- The editor starts automatic refreshes. If everyone closes the project before a refresh is due, the next drafting session picks it up.
+- With no applicable saved results, opening **Checks** or completing a successful save starts the initial [project-wide rare-character scan](#project-wide-refresh), whichever comes first. Later scans follow the minimum interval or run when a translator selects **Refresh checks**. The next drafting session picks up an overdue refresh.
+- Mark existing rare-character findings **Awaiting refresh** when their verses change. Below 50,000 characters, **Insufficient text** replaces older rare-character findings and the checks stay in the same order.
 - `fluent-api` calls `fluent-ai` directly without a checks queue in either service. When all slots are busy, TanStack Query retries in the browser with exponential backoff.
 
 ## How the Checks tab could be organized
@@ -20,13 +20,10 @@ Both layouts offer the same checks and actions, with **Show Ignored** and **Undo
 ### Product decisions for this review
 
 - **Choose the layout.** Should the tab group findings by verse as recommended, or by check type?
-- Is **Awaiting refresh** the right way to show a finding from an older version of a verse?
-- How should the tab flag a changed verse when the last project scan found nothing in it?
+- Is **Awaiting refresh** the right label for a finding from an older version of a verse?
 - Where should the **Minimum severity** slider go, and should Fluent remember the setting?
 - Should **Undo Ignore** make a restored finding visible when it falls below the cutoff? Engineering should confirm how the interaction works before it is enabled.
 - In what order should the checks be enabled in production?
-
-Product and Engineering should also resolve the [open project-wide refresh questions](#open-refresh-questions).
 
 The Psalm 19 mockups use Greek Room output. The mixed-script finding in verse 4 comes from the command-line tool. It illustrates the proposed display. In Fluent, Mixed Scripts stays unavailable until it passes the [Python integration checks](#verifying-the-python-integration).
 
@@ -64,7 +61,7 @@ These are separate examples using layout B. For new checks, **Ignore Everywhere*
 
 Derive Wildebeest headings from `check`. When supplied, list `scripts` and emphasize the `minorityScriptSpan` in the excerpt. Each correction compares `orig` with a returned `substitute`. Display spaces as ␣ and show Unicode values for single-character substitutions so lookalikes are distinguishable. Check-specific names, explanations and advice would require separate review.
 
-Show **Last corpus refresh** and **Refresh checks** when corpus checks are selected. Verse 10 illustrates a saved finding for “gøld” after the translator changed it to “gold”. Show the checked excerpt muted with **Awaiting refresh**, no underline, no active dot contribution and no correction. Keep matching verses visible. Flag changed coverage even when the old verse had zero findings.
+Show **Last corpus refresh** and **Refresh checks** when corpus checks are selected. Verse 10 illustrates a saved finding for “gøld” after the translator changed it to “gold”. Show the checked excerpt muted with **Awaiting refresh**, no underline, no active dot contribution and no correction. Keep findings visible for verses that still match. An edited verse with no previous finding gets no per-verse warning. Any new rare-character findings appear after the next scan.
 
 **Minimum severity** at the bottom filters the panel, chapter dot and underlines together, without rerunning checks. Start at the deployment default or **All** if unset. A later project preference could override that default. A cutoff of 0.6 includes spacing at 0.6 and hides suspicious repeated pairs at 0.5. Correction confidence belongs to each option.
 
@@ -103,15 +100,15 @@ Keep Unexpected Punctuation and Mixed Scripts unavailable in Fluent on the refer
 
 ## Project-wide refresh
 
-The first save since the last snapshot makes a refresh pending. If the minimum interval since the last successful refresh has elapsed, the refresh is eligible at that save. Otherwise it becomes eligible when the interval ends. `fluent-web` adds a small project-specific delay to spread requests across projects. Further saves join the same refresh without moving the deadline. **Refresh checks** bypasses the interval and delay, subject to available capacity.
+When a project has no applicable saved corpus results, the next opening of **Checks** or the next successful save triggers the initial scan, whichever happens first. This also applies to existing projects. Scan the saved translation and reuse the stored result across drafting sessions.
+
+For later scans, the first save since the last snapshot makes a refresh pending. If the minimum interval since the last successful refresh has elapsed, the refresh is eligible at that save. Otherwise it becomes eligible when the interval ends. `fluent-web` adds a small project-specific delay to spread requests across projects. Further saves join the same refresh without moving the deadline. **Refresh checks** bypasses the interval and delay, subject to available capacity.
 
 On opening or resuming the editor, `fluent-web` reads the last completion time and outstanding changes from `fluent-api`. If no editor is open when a refresh falls due, the next drafting session requests it immediately. Before starting, `fluent-api` rechecks whether an automatic refresh is due and allows only one refresh per project across tabs, users and API instances. If another translator already completed the same automatic refresh, return its results. Saves after capture remain pending for the next refresh.
 
-Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L205-L216) per batch because checks mutate it. Publish the latest complete batch atomically in `fluent-api`, keyed by project, selector set and check version. Retain unfiltered findings, options, completion time and checked-text identities for every covered verse, including clean verses. Return only the requested chapter with checked excerpts in the refresh response. Show pending, insufficient and error states distinctly. On failure retain the previous batch and timestamp.
+Use a fresh [TextCorpus](https://github.com/BibleNLP/greek-room/blob/e277571/greekroom/README.md#L205-L216) per batch because checks mutate it. Publish the latest complete batch atomically in `fluent-api`, keyed by project, selector set and check version. Retain unfiltered findings, options, completion time and checked-text identities for every covered verse, including clean verses. Return only the requested chapter with checked excerpts in the refresh response.
 
-### Open refresh questions
-
-Product and Engineering should confirm what triggers the first automatic refresh when a project has no saved check results yet, and what results should stay visible if a new refresh returns **Insufficient text** after a successful scan.
+Show pending, insufficient and error states distinctly. **Insufficient text** is a valid scan outcome. Store it and show it in place of any previous Rare Character findings, using the same display as when the first scan finds too little text. Keep the checks in the same order. On failure retain the previous batch and timestamp.
 
 ## Editing and ignores
 
@@ -137,6 +134,8 @@ Group checks by passage and corpus on [`/debug`](https://github.com/eten-tech-fo
 
 **Dev and QA** should exercise every runnable selector through Fluent with known findings and clean input. Test cross-verse quotes, both sides of the rarity threshold, non-BMP and combining characters, zero/one/multiple fixes, deletion, undo, existing ignores and right-click behavior. Verify exact matching, user and project isolation, cancellation, occurrence exceptions and reapplication. Test chapter reopen, stale and overlapping responses, save bursts, manual refresh, timeout recovery, access denial and browser override isolation.
 
-Verify that simultaneous requests from multiple translators start one project scan and that reopening an overdue project triggers a refresh. Force capacity refusals and verify `Retry-After`, exponential backoff, cancellation, retry exhaustion and preservation of the last completed results. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
+Test initial scans with **Checks** opened first and with a successful save first. Verify that overlapping requests from multiple translators start one scan and that the next session reuses the result. Test projects that start below 50,000 characters and projects that fall below the cutoff after reporting rare-character findings. Both should show **Insufficient text** in the same check order and clear any older rare-character findings. Verify that editing a verse with no prior rare-character finding shows no per-verse corpus warning and that any new rare-character findings appear after the next scan. Verify that reopening an overdue project triggers a refresh.
+
+Force capacity refusals and verify `Retry-After`, exponential backoff, cancellation and retry exhaustion. Verify that failures preserve the last completed results and timestamp. Measure passage latency and full-project duration and resource use before tuning deadlines, intervals, stagger and concurrency.
 
 Roll out tested selectors individually. Defer automatic corrections pending edit history and product review. Defer per-language settings until Wildebeest accepts them.
