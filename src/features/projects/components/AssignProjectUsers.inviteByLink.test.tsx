@@ -179,7 +179,9 @@ describe('Add Project User: Invite by Link (#663)', () => {
     expect(await linkField()).toHaveValue(LINK);
     expect(sent).toEqual([{ displayName: 'Team 2', role: 'Project Translator' }]);
     expect(dialog()).toHaveTextContent('Team 2 was added to the project as a Translator.');
-    expect(dialog()).toHaveTextContent('Anyone with this link can sign in as Team 2.');
+    expect(dialog()).toHaveTextContent(
+      'Anyone with this link can sign in as Team 2. Click their "Access link" badge on the Project Team card to see it again.'
+    );
     expect(visibleTabs()).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
     expect(document.activeElement).toHaveTextContent(

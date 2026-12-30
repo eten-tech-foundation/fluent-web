@@ -107,7 +107,7 @@ describe('AccessLinkShare (#663)', () => {
     renderShare('Ana <3');
 
     expect(screen.getByText(/can sign in as/)).toHaveTextContent(
-      'Anyone with this link can sign in as Ana <3.'
+      'Anyone with this link can sign in as Ana <3. Click their "Access link" badge on the Project Team card to see it again.'
     );
     // Keeps the full stop in place after a name that reads from right to left.
     expect(screen.getByText('Ana <3').tagName).toBe('BDI');

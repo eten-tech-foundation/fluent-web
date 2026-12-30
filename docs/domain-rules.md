@@ -75,6 +75,26 @@ check here never replaces one in the API.
   "forgets the link when the screen closes";
   `src/features/projects/components/MilestoneDetailPage.selectAll.test.tsx` › "keeps the people of a
   chapter when others in the project have the same names".
+- The badge of a Project-Level User on the project team opens their Access Link (#664). There the
+  manager sees and copies the link, changes the name, replaces the link (Regenerate), takes the
+  access away (Revoke) and gives it back with a new link (Restore). fluent-api records each read of
+  the link as someone seeing it, so the window reads it once each time it opens, and not again when
+  the manager comes back to the browser tab. The link leaves the screen as soon as Regenerate or
+  Revoke is confirmed, because it may be dead from then on. When an action fails, fluent-api may
+  have done it anyway and only the answer got lost. The window then reads the link again and goes by
+  what it finds, so a lost answer doesn't leave the old link on the screen, and the window only says
+  that an access is gone when it is. Tests: `src/features/projects/hooks/useAccessUsers.test.tsx` ›
+  "reads the link once after it %s, whatever brings the manager back", "reads the link again before
+  it says that %s failed" and "does not bring the old link back when an older read answers after a
+  %s that %s"; `src/features/projects/components/AssignProjectUsers.accessLink.test.tsx` › "asks for
+  the link on each opening, and never shows the one of someone else", "says what happened when no
+  answer came" and "takes the link off the screen while it is on its way to %s".
+- Someone whose access was revoked (`status: 'inactive'`) stays on the project team, and their role
+  can't change until the access is back. Nobody with an Access Link can be removed from the project
+  or become a Project Manager. fluent-api answers 409 to all three, so the team offers none of them.
+  Tests: `src/features/projects/components/AssignProjectUsers.accessLink.test.tsx` › "offers $name
+  the roles $roles", "shows the role of a revoked person as text" and "offers to remove an account,
+  and nobody who signs in with a link".
 - The project team is in order of display name. fluent-api sorts it by username, which for a
   Project-Level User is a random code. Test: `src/features/projects/hooks/useProjectUsers.test.tsx`
   › "sorts the team by the name on the screen, with numbers in order".
@@ -543,12 +563,15 @@ are skipped; state-changing replacements (including empty retractions) remain or
   put focus back on the ⋮ button when they close (`focusMenuButton` in
   `src/features/projects/components/MilestoneDetailWrapper.tsx`, #542). Radix gives focus back to a
   dialog's own `DialogTrigger`, and these dialogs open from code (a URL param or component state),
-  so they have none: without `onCloseAutoFocus` focus falls to the page. This covers the milestone
-  menu only. Other dialogs that open from code don't do it yet. Tests:
+  so they have none: without `onCloseAutoFocus` focus falls to the page. The Access Link window does
+  the same for the badge that opened it (`onClosed` in
+  `src/features/projects/components/AssignProjectUsers.tsx`, #664). Other dialogs that open from
+  code don't do it yet. Tests:
   `src/features/projects/components/MilestoneDetailWrapper.test.tsx` › "puts focus back on the ⋮
   button when Export Milestone, picked with the keyboard, closes with Escape" (the same for Edit
   Book Metadata and Manage Books) and "puts focus on the ⋮ button when the export dialog of a
   ?modal=export link closes". That file mocks Manage Books, so
   `src/features/projects/components/ManageMilestoneBooksDialog.test.tsx` › "hands its
   onCloseAutoFocus to the dialog, so the caller decides where focus goes on close" renders the real
-  dialog.
+  dialog. `src/features/projects/components/AssignProjectUsers.accessLink.test.tsx` › "gives the
+  focus back to the badge after %s".

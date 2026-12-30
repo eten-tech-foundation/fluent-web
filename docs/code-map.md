@@ -52,10 +52,11 @@ Where things live in `src/` and what each part calls. Setup and scripts are in t
   (`components/ManageMilestoneBooksDialog.tsx`) and USFM export
   (`components/ExportProjectDialog.tsx`, a ZIP from `POST /project-units/:id/usfm`).
   `components/AssignProjectUsers.tsx` manages the project team. Its Invite by Link tab
-  (`components/InviteByLinkForm.tsx`) adds Project-Level Users with
-  `POST /projects/:id/access-users` (`hooks/useAccessUsers.ts`), and
-  `components/AccessLinkShare.tsx` shows an Access Link with its QR code. The feature calls
-  `/projects`, `/projects/:id/...` (books, milestones, users, chapter assignments) and
+  (`components/InviteByLinkForm.tsx`) adds Project-Level Users, and their badge on the team opens
+  `components/AccessLinkDialog.tsx`, which shows and changes their Access Link and their name. Both
+  show the link with its QR code through `components/AccessLinkShare.tsx` and call
+  `/projects/:id/access-users` (`hooks/useAccessUsers.ts`). The feature calls `/projects`,
+  `/projects/:id/...` (books, milestones, users, chapter assignments) and
   `/project-units/:id/book-details`.
 - `src/features/dashboard/`: the translator dashboard (`user/UserHomePage.tsx`, with My Work and
   My History) and the observer dashboard (`observer/ObserverDashboard.tsx`). Both read

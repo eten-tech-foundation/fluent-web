@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import {
-  Check,
-  ChevronDown,
-  LinkIcon,
-  Loader2,
-  Plus,
-  Trash2,
-  TriangleAlert,
-  X,
-} from 'lucide-react';
+import { Check, ChevronDown, Loader2, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
@@ -35,7 +26,10 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { UserMultiSelect } from '@/components/UserMultiSelect';
-import { type CreatedAccessUser } from '@/features/projects/hooks/useAccessUsers';
+import {
+  ACCESS_USER_ROLES,
+  type CreatedAccessUser,
+} from '@/features/projects/hooks/useAccessUsers';
 import {
   isRemovableAssignmentForUser,
   useAddProjectUsers,
@@ -54,8 +48,14 @@ import {
 } from '@/lib/types';
 import { useAppStore } from '@/store/store';
 
+import { AccessLinkBadge } from './AccessLinkBadge';
+import { AccessLinkDialog } from './AccessLinkDialog';
 import { AccessUserCreated } from './AccessUserCreated';
 import { InviteByLinkForm } from './InviteByLinkForm';
+
+const ACCESS_USER_ROLE_OPTIONS = PROJECT_ROLE_OPTIONS.filter(({ value }) =>
+  (ACCESS_USER_ROLES as readonly string[]).includes(value)
+);
 
 interface AssignProjectUsersProps {
   projectId: number;
@@ -129,6 +129,12 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
     displayName: string;
   } | null>(null);
   const [updatingRoleUserIds, setUpdatingRoleUserIds] = useState<Set<number>>(new Set());
+  // Whose Access Link window is open, and the badge that opened it. It stays here and not in the
+  // row, because a team that does not load again takes the rows away.
+  const [linkWindow, setLinkWindow] = useState<{
+    person: ProjectUser;
+    badge: HTMLButtonElement;
+  } | null>(null);
 
   const {
     data: rawProjectUsers,
@@ -149,7 +155,6 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
   const updateRoleMutation = useUpdateProjectUserRole(projectId);
   const createUserMutation = useCreateUser();
 
-  const assignableRoleOptions = PROJECT_ROLE_OPTIONS;
   // --- Removal guardrails ---
   const projectManagerCount = useMemo(
     () => (projectUsers ?? []).filter(pu => pu.roleName === ROLES.PROJECT_MANAGER).length,
@@ -455,6 +460,9 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
       const isEditingThisRow = editingUserId === pu.userId;
       const isRowActive = activeRowUserId === pu.userId;
       const isBusy = updatingRoleUserIds.has(pu.userId) || removingUserIds.has(pu.userId);
+      const hasAccessLink = pu.kind === 'project_level';
+      const isRevoked = hasAccessLink && pu.status === 'inactive';
+      const roleOptions = hasAccessLink ? ACCESS_USER_ROLE_OPTIONS : PROJECT_ROLE_OPTIONS;
 
       return (
         <TableRow
@@ -469,17 +477,19 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
           <TableCell className='text-foreground py-2.5 pl-4 text-sm'>
             {/* The badge goes under a name that leaves it no room, so the row stays as wide. */}
             <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-              <span className='min-w-0 truncate'>{pu.displayName}</span>
-              {pu.kind === 'project_level' && (
-                <span className='bg-accent text-accent-foreground inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold'>
-                  <LinkIcon className='size-[11px]' strokeWidth={2.5} />
-                  {t('accessLink.label', 'Access link')}
-                </span>
+              <span className={`min-w-0 truncate ${isRevoked ? 'text-muted-foreground' : ''}`}>
+                {pu.displayName}
+              </span>
+              {hasAccessLink && (
+                <AccessLinkBadge
+                  isRevoked={isRevoked}
+                  onClick={badge => setLinkWindow({ person: pu, badge })}
+                />
               )}
             </div>
           </TableCell>
           <TableCell className='text-foreground py-2.5 pr-11 text-sm'>
-            {isOwnRow ? (
+            {isOwnRow || isRevoked ? (
               <span>{getDisplayRole(pu.roleName)}</span>
             ) : updatingRoleUserIds.has(pu.userId) ? (
               <div className='text-muted-foreground flex items-center gap-1.5 text-sm font-medium'>
@@ -509,7 +519,7 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
                   side='bottom'
                   sideOffset={4}
                 >
-                  {assignableRoleOptions.map(role => {
+                  {roleOptions.map(role => {
                     const isSelected = role.value === pu.roleName;
                     return (
                       <button
@@ -530,7 +540,7 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
             )}
           </TableCell>
           <TableCell className='relative w-0 overflow-visible p-0 text-right'>
-            {!isOwnRow && (
+            {!isOwnRow && !hasAccessLink && (
               <div className='absolute top-1/2 right-2.5 -translate-y-1/2'>
                 <TooltipProvider delayDuration={300}>
                   <Tooltip>
@@ -928,6 +938,20 @@ export const AssignProjectUsers: React.FC<AssignProjectUsersProps> = ({
           {createdUser && <AccessUserCreated user={createdUser} onDone={handleCloseDialog} />}
         </DialogContent>
       </Dialog>
+
+      {linkWindow && (
+        <AccessLinkDialog
+          key={linkWindow.person.userId}
+          person={
+            projectUsers?.find(pu => pu.userId === linkWindow.person.userId) ?? linkWindow.person
+          }
+          projectId={projectId}
+          onClosed={() => {
+            setLinkWindow(null);
+            linkWindow.badge.focus();
+          }}
+        />
+      )}
     </>
   );
 };

@@ -11,6 +11,8 @@ export interface ProjectUser {
   displayName: string;
   /** A Project-Level User signs in with an Access Link instead of an email and a password. */
   kind?: 'standard' | 'project_level';
+  /** `inactive` is a Project-Level User whose access was revoked. */
+  status?: 'invited' | 'verified' | 'inactive';
   roleID: number;
   roleName: string;
   addedAt?: string | null;
@@ -63,7 +65,7 @@ export const isRemovableAssignmentForUser = (
  * By the name on the screen, with "Tablet 2" before "Tablet 10". The API goes by username, which
  * for a Project-Level User is a random code.
  */
-const byDisplayName = (a: ProjectUser, b: ProjectUser): number =>
+export const byDisplayName = (a: ProjectUser, b: ProjectUser): number =>
   a.displayName.localeCompare(b.displayName, undefined, { numeric: true });
 
 // -------------------------
