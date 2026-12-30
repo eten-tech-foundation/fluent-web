@@ -1,7 +1,7 @@
 import { type FormEvent, useRef, useState } from 'react';
 
 import { Loader2 } from 'lucide-react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,9 +20,9 @@ import {
   DisplayNameTakenError,
   useCreateAccessUser,
 } from '@/features/projects/hooks/useAccessUsers';
-import { NetworkError, networkErrorKey } from '@/lib/api-utils';
 import { getDisplayRole, ROLES } from '@/lib/types';
 
+import { AccessUserErrorText } from './AccessUserErrorText';
 import { ErrorNotice } from './ErrorNotice';
 
 interface InviteByLinkFormProps {
@@ -40,12 +40,11 @@ export function InviteByLinkForm({
   const isSending = useRef(false);
   const [typedName, setTypedName] = useState('');
   const [role, setRole] = useState<AccessUserRole>(ROLES.PROJECT_TRANSLATOR);
-  const { mutate, error, isPending, variables } = useCreateAccessUser(projectId);
+  const { mutate, error, isPending } = useCreateAccessUser(projectId);
 
   const displayName = typedName.trim();
   // About the name that was sent, so it goes away as soon as they change it.
-  const isNameTaken =
-    error instanceof DisplayNameTakenError && variables?.displayName === displayName;
+  const isNameTaken = error instanceof DisplayNameTakenError && error.displayName === displayName;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -92,12 +91,7 @@ export function InviteByLinkForm({
         />
         {isNameTaken && (
           <ErrorNotice id='invite-link-name-taken'>
-            {/* The name is a component because Trans shows a "<" in a plain value as "&lt;". */}
-            <Trans
-              components={{ name: <bdi>{displayName}</bdi> }}
-              defaults='"<name/>" is already used by someone with an access link in this project. Choose a different name.'
-              i18nKey='inviteByLink.nameTaken'
-            />
+            <AccessUserErrorText error={error} />
           </ErrorNotice>
         )}
       </div>
@@ -122,7 +116,7 @@ export function InviteByLinkForm({
 
       {error && !(error instanceof DisplayNameTakenError) && (
         <ErrorNotice>
-          {error instanceof NetworkError ? t(networkErrorKey()) : error.message}
+          <AccessUserErrorText error={error} />
         </ErrorNotice>
       )}
 

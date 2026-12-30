@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -12,12 +12,15 @@ import { ErrorNotice } from './ErrorNotice';
 interface AccessLinkShareProps {
   displayName: string;
   accessLinkUrl: string;
+  /** What just happened to the link, right above it. */
+  notice?: ReactNode;
 }
 
 /** An Access Link to hand over: a QR code to scan, the link to copy, and whose account it opens. */
 export function AccessLinkShare({
   displayName,
   accessLinkUrl,
+  notice,
 }: AccessLinkShareProps): React.JSX.Element {
   const { t } = useTranslation();
   const linkRef = useRef<HTMLInputElement>(null);
@@ -50,6 +53,7 @@ export function AccessLinkShare({
           'Have them scan the QR code on their device, or send them the link.'
         )}
       </p>
+      {notice}
       {/* The margin is part of the code: scanners need 4 clear modules around it. */}
       <QRCodeSVG
         className='border-border mx-auto mb-4 rounded-sm border'
@@ -86,7 +90,7 @@ export function AccessLinkShare({
         {/* The name is a component because Trans shows a "<" in a plain value as "&lt;". */}
         <Trans
           components={{ name: <bdi>{displayName}</bdi> }}
-          defaults='Anyone with this link can sign in as <name/>.'
+          defaults='Anyone with this link can sign in as <name/>. Click their "Access link" badge on the Project Team card to see it again.'
           i18nKey='accessLink.note'
         />
       </p>
